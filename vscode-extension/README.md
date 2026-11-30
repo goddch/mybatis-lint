@@ -54,6 +54,26 @@ mapper XML や Java ファイルを保存するたびに自動でチェックし
 確実に誤りと判断できないものは、誤検知を避けるため報告しません。そのため、検出漏れはあり得ます。
 コンパイル済みのクラスは読み込まず、ワークスペース内のソースだけで判定します。
 
+## 呼び出し元の表示
+
+statement がどこから呼ばれているかを、Mapper のメソッド、Service、Controller とさかのぼって木の形で表示します。
+最後に **どの API（`GET /api/users/{id}` など）や `@Scheduled` のバッチから使われているか**がわかります。
+
+```
+findById（UserMapper.xml）
+└ UserMapper.findById
+   └ UserServiceImpl.getUser
+      ├ UserController.show      GET /api/users/{id}
+      └ UserReportJob.run        @Scheduled
+```
+
+- statement の上に **「呼び出し元: GET /api/users/{id} ほか 1 件」** と表示されます。押すと、エクスプローラーの
+  **MyBatis Callers** に木が開きます。statement の中で **MyBatis Lint: Show Callers** を実行しても開けます
+- 木の行を押すと、そのメソッドに移動します
+- Java 拡張には頼らず、ワークスペースの Java ソースだけで判定します。フィールドや引数の型から呼び出し先を決め、
+  Service のインターフェースと実装の間もつなぎます。型が決まらず名前だけで結び付けたものには「（推定）」と付きます
+- チェック（保存時か **MyBatis Lint: Check Workspace**）が終わるたびに更新されます
+
 ## 編集を助ける機能
 
 - **クイックフィックス**：打ち間違えた名前を、電球アイコンから候補の名前に直せます

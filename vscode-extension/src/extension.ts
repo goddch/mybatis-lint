@@ -4,6 +4,8 @@ import * as vscode from 'vscode';
 import { runAnalyzer } from './analyzerRunner';
 import type { AnalyzerRunOptions } from './analyzerRunner';
 import { AnalyzerServer } from './analyzerServer';
+import { CallTree, summaryTitle } from './callTree';
+import type { CallTreeNode } from './callTree';
 import { CheckScheduler, isRelevantForCheck } from './checkScheduler';
 import { groupDiagnosticsByUri, PlainDiagnosticSeverity } from './diagnosticsMapper';
 import { insertColumnHints, lineEndHints } from './insertColumnHints';
@@ -48,6 +50,10 @@ const SAVE_DEBOUNCE_MS = 500;
 
 /** Why a check started: from the command palette, or because a file was saved. */
 type Trigger = 'command' | 'save';
+
+/** The call graph from the latest finished check, for the callers view and CodeLens. */
+let callTree: CallTree | undefined;
+const callTreeChanged = new vscode.EventEmitter<void>();
 
 interface CheckContext {
   extensionPath: string;
@@ -97,6 +103,14 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
   );
 
+  const callersView = new CallersView();
+  context.subscriptions.push(
+    callTreeChanged,
+    vscode.window.createTreeView('mybatisLint.callers', { treeDataProvider: callersView, showCollapseAll: true }),
+    vscode.commands.registerCommand('mybatisLint.showCallers', (target?: StatementTarget) => showCallers(callersView, target)),
+    callTreeChanged.event(() => callersView.refresh()),
+  );
+
   const mapperXml: vscode.DocumentSelector = { scheme: 'file', pattern: '**/*.xml' };
   const sqlPreview = new SqlPreview();
   context.subscriptions.push(
@@ -110,6 +124,8 @@ export function activate(context: vscode.ExtensionContext): void {
       [mapperXml, { scheme: 'file', pattern: '**/*.java' }],
       { onDidChangeCodeLenses: codeLensesChanged.event, provideCodeLenses: (document) => mapperCodeLenses(document) },
     ),
+    // The "Called from" lenses follow the call graph of each finished check.
+    callTreeChanged.event(() => codeLensesChanged.fire()),
     // References in other files change when those files are saved.
     vscode.workspace.onDidSaveTextDocument((document) => {
       if (isRelevantForCheck(document.fileName)) {
@@ -472,9 +488,15 @@ async function mapperCodeLenses(document: vscode.TextDocument): Promise<vscode.C
   }
   const java = mapperNamespace(text);
   const javaDocument = java ? await mapperInterfaceDocument(java) : undefined;
+  const lensStrings = uiStrings(displayLanguage());
   for (const definition of symbolOccurrences(text, undefined).filter((occurrence) => occurrence.definition)) {
     const range = new vscode.Range(document.positionAt(definition.start), document.positionAt(definition.end));
     if (definition.kind === 'statement') {
+      const calledFrom = java && callTree ? summaryTitle(callTree.summary(java, definition.id), lensStrings) : undefined;
+      if (java && calledFrom) {
+        const target: StatementTarget = { uri: document.uri.toString(), namespace: java, id: definition.id };
+        lenses.push(new vscode.CodeLens(range, { title: calledFrom, command: 'mybatisLint.showCallers', arguments: [target] }));
+      }
       const offset = javaDocument ? findJavaMethod(javaDocument.getText(), definition.id) : -1;
       if (javaDocument && offset >= 0) {
         const location = new vscode.Location(javaDocument.uri, javaDocument.positionAt(offset));
@@ -959,6 +981,7 @@ async function checkWorkspace(checkContext: CheckContext, trigger: Trigger): Pro
           disabledRules,
           sqlDialect,
           language,
+          callGraph: true,
         }),
     );
     for (const line of stderr.split(/\r?\n/).filter((text) => text.trim().length > 0)) {
@@ -966,6 +989,8 @@ async function checkWorkspace(checkContext: CheckContext, trigger: Trigger): Pro
     }
     const result = parseAnalyzerOutput(stdout);
     const grouped = groupDiagnosticsByUri(result.diagnostics);
+    callTree = result.callGraph ? new CallTree(result.callGraph) : undefined;
+    callTreeChanged.fire();
 
     // Replace everything at once, after the new results are ready, so the
     // Problems panel does not flicker empty on every save.
@@ -1026,4 +1051,124 @@ function displayLanguage(): DisplayLanguage {
 
 function affectsLanguage(event: vscode.ConfigurationChangeEvent): boolean {
   return event.affectsConfiguration('mybatisLint.language') || event.affectsConfiguration('mybatisLint.previewLanguage');
+}
+
+/** A statement whose callers to show: the mapper XML it is in, its namespace and its id. */
+interface StatementTarget {
+  uri: string;
+  namespace: string;
+  id: string;
+}
+
+type CallersItem = { kind: 'statement'; target: StatementTarget } | { kind: 'method'; node: CallTreeNode };
+
+const ENTRY_POINT_ICONS: Record<string, string> = { http: 'globe', scheduled: 'watch', listener: 'mail', main: 'play' };
+
+/**
+ * The "MyBatis Callers" view: a statement, the mapper method behind it, and the methods that
+ * call it, up to the endpoints and jobs where the calls start. Built from the latest check's
+ * call graph; expanding a method lists its callers.
+ */
+class CallersView implements vscode.TreeDataProvider<CallersItem> {
+  private readonly changed = new vscode.EventEmitter<CallersItem | undefined>();
+  readonly onDidChangeTreeData = this.changed.event;
+  private root: StatementTarget | undefined;
+
+  show(target: StatementTarget): void {
+    this.root = target;
+    this.changed.fire(undefined);
+  }
+
+  refresh(): void {
+    this.changed.fire(undefined);
+  }
+
+  getChildren(item?: CallersItem): CallersItem[] {
+    if (!this.root || !callTree) {
+      return [];
+    }
+    if (!item) {
+      return [{ kind: 'statement', target: this.root }];
+    }
+    const nodes = item.kind === 'statement'
+      ? callTree.statementChildren(item.target.namespace, item.target.id)
+      : callTree.children(item.node);
+    return nodes.map((node) => ({ kind: 'method', node }));
+  }
+
+  getTreeItem(item: CallersItem): vscode.TreeItem {
+    if (item.kind === 'statement') {
+      const treeItem = new vscode.TreeItem(item.target.id, vscode.TreeItemCollapsibleState.Expanded);
+      treeItem.description = basename(vscode.Uri.parse(item.target.uri));
+      treeItem.iconPath = new vscode.ThemeIcon('database');
+      treeItem.tooltip = `${item.target.namespace}.${item.target.id}`;
+      return treeItem;
+    }
+    const { node } = item;
+    const strings = uiStrings(displayLanguage());
+    const expandable = !node.cycle && callTree !== undefined && callTree.children(node).length > 0;
+    const treeItem = new vscode.TreeItem(
+      node.label,
+      expandable ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None,
+    );
+    treeItem.description = [node.entryPoint?.label, node.inferred ? strings.inferred : '', node.cycle ? strings.recursive : '']
+      .filter((part) => part)
+      .join(' ');
+    treeItem.iconPath = new vscode.ThemeIcon(node.entryPoint ? ENTRY_POINT_ICONS[node.entryPoint.kind] ?? 'symbol-event' : 'symbol-method');
+    treeItem.tooltip = node.key;
+    const position = new vscode.Position(node.line, node.character);
+    treeItem.command = {
+      title: 'Open',
+      command: 'vscode.open',
+      arguments: [vscode.Uri.parse(node.uri), { selection: new vscode.Range(position, position) }],
+    };
+    return treeItem;
+  }
+}
+
+/**
+ * Shows the callers of the given statement, or of the statement under the cursor. Returns the
+ * tree as indented lines (a few levels deep), so the end-to-end tests can check what is shown.
+ */
+async function showCallers(view: CallersView, target?: StatementTarget): Promise<string[]> {
+  const strings = uiStrings(displayLanguage());
+  const resolved = target ?? statementAtCursor();
+  if (!resolved) {
+    void vscode.window.showInformationMessage(strings.noStatementAtCursor);
+    return [];
+  }
+  if (!callTree) {
+    void vscode.window.showInformationMessage(strings.callGraphNotReady);
+    return [];
+  }
+  view.show(resolved);
+  await vscode.commands.executeCommand('mybatisLint.callers.focus');
+  const tree = callTree;
+  const lines: string[] = [];
+  const walk = (nodes: CallTreeNode[], depth: number) => {
+    for (const node of nodes) {
+      lines.push(`${'  '.repeat(depth)}${node.label}${node.entryPoint ? ` ${node.entryPoint.label}` : ''}`);
+      if (depth < 5) {
+        walk(tree.children(node), depth + 1);
+      }
+    }
+  };
+  walk(tree.statementChildren(resolved.namespace, resolved.id), 0);
+  return lines;
+}
+
+function statementAtCursor(): StatementTarget | undefined {
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || !editor.document.fileName.endsWith('.xml')) {
+    return undefined;
+  }
+  const text = editor.document.getText();
+  const namespace = mapperNamespace(text);
+  const root = parseXml(text);
+  const offset = editor.document.offsetAt(editor.selection.active);
+  const statement = root
+    ? childElements(root).find((element) => PREVIEW_STATEMENTS.has(element.name) && element.start <= offset && offset <= element.end)
+    : undefined;
+  const id = statement?.attributes.get('id');
+  return namespace && id ? { uri: editor.document.uri.toString(), namespace, id } : undefined;
 }

@@ -58,6 +58,53 @@ Notes:
   `analyzer/src/main/java/com/mybatislint/analyzer/model/RuleIds.java` for the
   authoritative list.
 
+## Call graph (`--call-graph`)
+
+With `--call-graph`, the document also has a `callGraph` field: where each
+statement is called from, for the extension's "MyBatis Callers" view and the
+"Called from ..." CodeLens. Without the option the field is absent, and
+consumers must treat it as optional.
+
+```jsonc
+"callGraph": {
+  // The direct callers of each statement: the mapper interface method with the
+  // statement's id, and methods that name it in a string (sqlSession.selectList("ns.id")).
+  "statements": [
+    { "namespace": "com.example.mapper.UserMapper", "id": "findById",
+      "callers": [{ "method": "com.example.mapper.UserMapper#findById/1" }] }
+  ],
+  // Every method reachable upward from those callers, keyed by "fully.qualified.Type#name/arity"
+  // ("<init>" for constructors).
+  "methods": {
+    "com.example.mapper.UserMapper#findById/1": {
+      "label": "UserMapper.findById", "uri": "file:///...", "line": 7, "character": 25,  // 1-based, the method name
+      "callers": [{ "method": "com.example.service.UserServiceImpl#getUser/1" }]
+    },
+    "com.example.web.UserController#show/1": {
+      "label": "UserController.show", "uri": "file:///...", "line": 22, "character": 32,
+      "entryPoint": { "kind": "http", "label": "GET /api/users/{id}" },  // optional
+      "callers": []
+    }
+  }
+}
+```
+
+- A caller with `"inferred": true` was matched by name only: the receiver's
+  type was unknown (`var`, a call on a method's result) and exactly one method
+  in the workspace has that name and number of arguments. Without it, the
+  receiver's type was found from a field, parameter or local variable
+  declaration, imports or the same package.
+- A method's callers include the callers of the interface or superclass
+  method it implements (`UserServiceImpl.getUser` lists who calls
+  `UserService.getUser`). Calls on types outside the workspace are left out.
+- `entryPoint.kind` is `http` (Spring `@GetMapping` / `@PostMapping` / ... /
+  `@RequestMapping`, joined with the class's `@RequestMapping`; JAX-RS
+  `@GET` / ... with `@Path`), `scheduled` (`@Scheduled`), `listener`
+  (`@EventListener`, `@KafkaListener`, `@JmsListener`, `@RabbitListener`, ...)
+  or `main`.
+- The graph can contain cycles (recursive calls). At most 5000 methods are
+  included.
+
 ## Server mode
 
 `java -jar analyzer.jar --server` keeps running and analyzes once per request,

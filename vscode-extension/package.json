@@ -34,6 +34,10 @@
   "contributes": {
     "commands": [
       {
+        "command": "mybatisLint.showCallers",
+        "title": "MyBatis Lint: Show Callers"
+      },
+      {
         "command": "mybatisLint.checkWorkspace",
         "title": "MyBatis Lint: Check Workspace"
       },
@@ -158,6 +162,21 @@
         }
       }
     },
+    "views": {
+      "explorer": [
+        {
+          "id": "mybatisLint.callers",
+          "name": "MyBatis Callers",
+          "icon": "images/icon.png"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "mybatisLint.callers",
+        "contents": "Put the cursor inside a statement in a mapper XML, then show where it is called from.\n[Show Callers](command:mybatisLint.showCallers)\nYou can also click \"Called from ...\" above a statement."
+      }
+    ],
     "menus": {
       "editor/title": [
         {

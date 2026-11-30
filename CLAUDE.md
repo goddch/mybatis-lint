@@ -8,7 +8,8 @@ MyBatis の mapper XML を静的解析する lint ツール。Java 製の解析�
 
 - `analyzer/` — Java 17 / Gradle（単一モジュール）。解析エンジン + CLI
   - `discovery` ワークスペースから mapper XML / Java ファイルを探す
-  - `javaindex` JavaParser で Mapper インターフェースとクラスを索引化する
+  - `javaindex` JavaParser で Mapper インターフェースとクラスを索引化する。`CallGraph` は statement の
+    呼び出し元（Service、Controller の API まで）をさかのぼるための呼び出しグラフ（`--call-graph`）
   - `xml` SAX による基本チェック（`MapperXmlAnalyzer`）と、ルールごとの DOM ベースの
     validator（`Mapper*Validator`）。`MapperXmlAnalyzer.analyzeFile` が XML ファイルごとに呼ぶ。
     Java ファイルに報告する `MapperMethodStatementValidator` だけは `AnalyzerCli` から呼ぶ

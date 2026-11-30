@@ -1,21 +1,22 @@
 package com.mybatislint.analyzer.cli;
 
 import com.mybatislint.analyzer.discovery.ExcludePatterns;
-import com.mybatislint.analyzer.discovery.ProjectSettingsScanner;
-import com.mybatislint.analyzer.sql.SqlDialect;
-import com.mybatislint.analyzer.sql.SqlDialectDetector;
-import com.mybatislint.analyzer.xml.MapperSqlSyntaxValidator;
 import com.mybatislint.analyzer.discovery.MapperFileScanner;
+import com.mybatislint.analyzer.discovery.ProjectSettingsScanner;
+import com.mybatislint.analyzer.javaindex.CallGraph;
 import com.mybatislint.analyzer.javaindex.JavaMapperIndex;
 import com.mybatislint.analyzer.javaindex.JavaSources;
 import com.mybatislint.analyzer.javaindex.JavaTypeIndex;
 import com.mybatislint.analyzer.model.Diagnostic;
 import com.mybatislint.analyzer.model.Severity;
-import com.mybatislint.analyzer.xml.MapperSqlFragmentIndex;
-import com.mybatislint.analyzer.xml.MapperResultMapIndex;
+import com.mybatislint.analyzer.sql.SqlDialect;
+import com.mybatislint.analyzer.sql.SqlDialectDetector;
 import com.mybatislint.analyzer.xml.MapperDuplicateStatementValidator;
 import com.mybatislint.analyzer.xml.MapperMethodStatementValidator;
 import com.mybatislint.analyzer.xml.MapperResultMapColumnValidator;
+import com.mybatislint.analyzer.xml.MapperResultMapIndex;
+import com.mybatislint.analyzer.xml.MapperSqlFragmentIndex;
+import com.mybatislint.analyzer.xml.MapperSqlSyntaxValidator;
 import com.mybatislint.analyzer.xml.MapperStatementIndex;
 import com.mybatislint.analyzer.xml.MapperUnusedDefinitionValidator;
 import com.mybatislint.analyzer.xml.MapperXmlAnalyzer;
@@ -24,7 +25,11 @@ import com.mybatislint.analyzer.xml.XmlSources;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Orchestrates discovery + analysis of every mapper XML file under a
@@ -39,6 +44,7 @@ public final class AnalyzerCli {
     private final List<String> disabledRules;
     /** {@code auto}、{@code off}、または DB 名({@link SqlDialect#fromName})。 */
     private String sqlDialectSetting = "auto";
+    private boolean buildCallGraph;
 
     public AnalyzerCli() {
         this(ExcludePatterns.none());
@@ -69,10 +75,21 @@ public final class AnalyzerCli {
     public static final class Result {
         private final List<Diagnostic> diagnostics;
         private final int mapperFileCount;
+        private final CallGraph callGraph;
 
         public Result(List<Diagnostic> diagnostics, int mapperFileCount) {
+            this(diagnostics, mapperFileCount, null);
+        }
+
+        public Result(List<Diagnostic> diagnostics, int mapperFileCount, CallGraph callGraph) {
             this.diagnostics = diagnostics;
             this.mapperFileCount = mapperFileCount;
+            this.callGraph = callGraph;
+        }
+
+        /** {@link #withCallGraph()} を指定したときの呼び出しグラフ。指定しなければ null。 */
+        public CallGraph getCallGraph() {
+            return callGraph;
         }
 
         public List<Diagnostic> getDiagnostics() {
@@ -109,6 +126,15 @@ public final class AnalyzerCli {
      */
     public AnalyzerCli withSqlDialect(String setting) {
         this.sqlDialectSetting = setting == null || setting.isBlank() ? "auto" : setting.trim();
+        return this;
+    }
+
+    /**
+     * statement の呼び出し元をさかのぼるための呼び出しグラフも作る。拡張機能の「呼び出し元」の表示で使う。
+     * CLI や CI では要らないので、指定したときだけ作る。
+     */
+    public AnalyzerCli withCallGraph() {
+        this.buildCallGraph = true;
         return this;
     }
 
@@ -165,7 +191,8 @@ public final class AnalyzerCli {
                 .validate(file -> relativize(workspaceRoot, file)));
         diagnostics.addAll(checkSqlSyntax(workspaceRoot, mapperFiles));
         // 止められたルールや抑制コメントの対象は、どのルールでも同じ扱いにするため最後にまとめて除く。
-        return new Result(new DiagnosticFilter(disabledRules).apply(diagnostics), mapperFileCount);
+        CallGraph callGraph = buildCallGraph ? CallGraph.build(javaSources, statementIds(statementIndex)) : null;
+        return new Result(new DiagnosticFilter(disabledRules).apply(diagnostics), mapperFileCount, callGraph);
     }
 
     /**
@@ -200,6 +227,12 @@ public final class AnalyzerCli {
                 + " statement(s), skipped " + stats.skipped() + " (${...}, unknown database, or SQL the parser"
                 + " cannot read).");
         return output.diagnostics();
+    }
+
+    private static Map<String, Set<String>> statementIds(MapperStatementIndex index) {
+        Map<String, Set<String>> ids = new LinkedHashMap<>();
+        index.occurrences().forEach((namespace, byId) -> ids.put(namespace, new LinkedHashSet<>(byId.keySet())));
+        return ids;
     }
 
     private static Path relativize(Path workspaceRoot, Path file) {

@@ -1,5 +1,6 @@
 package com.mybatislint.analyzer.json;
 
+import com.mybatislint.analyzer.javaindex.CallGraph;
 import com.mybatislint.analyzer.model.Diagnostic;
 import com.mybatislint.analyzer.model.Language;
 import com.mybatislint.analyzer.model.Severity;
@@ -30,6 +31,14 @@ public final class JsonWriter {
      * @param language        the language of the {@code message} fields
      */
     public static String write(List<Diagnostic> diagnostics, int mapperFileCount, Language language) {
+        return write(diagnostics, mapperFileCount, language, null);
+    }
+
+    /**
+     * @param callGraph {@code --call-graph} を指定したときの呼び出しグラフ。null なら出力しない
+     */
+    public static String write(List<Diagnostic> diagnostics, int mapperFileCount, Language language,
+                               CallGraph callGraph) {
         long errorCount = diagnostics.stream().filter(d -> d.getSeverity() == Severity.ERROR).count();
         long warningCount = diagnostics.stream().filter(d -> d.getSeverity() == Severity.WARNING).count();
 
@@ -62,9 +71,61 @@ public final class JsonWriter {
             sb.append("      }\n");
             sb.append("    }").append(i < diagnostics.size() - 1 ? ",\n" : "\n");
         }
-        sb.append("  ]\n");
+        sb.append(callGraph == null ? "  ]\n" : "  ],\n");
+        if (callGraph != null) {
+            writeCallGraph(sb, callGraph);
+        }
         sb.append("}\n");
         return sb.toString();
+    }
+
+    /** 拡張機能が statement の呼び出し元を木の形で表示するためのグラフ。形は docs/diagnostics-schema.md を参照。 */
+    private static void writeCallGraph(StringBuilder sb, CallGraph graph) {
+        sb.append("  \"callGraph\": {\n");
+        sb.append("    \"statements\": [");
+        List<CallGraph.StatementCallers> statements = graph.statements();
+        for (int i = 0; i < statements.size(); i++) {
+            CallGraph.StatementCallers statement = statements.get(i);
+            sb.append(i == 0 ? "\n" : ",\n");
+            sb.append("      { \"namespace\": \"").append(escape(statement.namespace()))
+                    .append("\", \"id\": \"").append(escape(statement.id())).append("\", \"callers\": ");
+            writeCallers(sb, statement.callers());
+            sb.append(" }");
+        }
+        sb.append(statements.isEmpty() ? "],\n" : "\n    ],\n");
+        sb.append("    \"methods\": {");
+        boolean first = true;
+        for (CallGraph.MethodNode method : graph.methods().values()) {
+            sb.append(first ? "\n" : ",\n");
+            first = false;
+            sb.append("      \"").append(escape(method.key())).append("\": { ");
+            sb.append("\"label\": \"").append(escape(method.label())).append("\", ");
+            sb.append("\"uri\": \"").append(escape(method.file().toUri().toString())).append("\", ");
+            sb.append("\"line\": ").append(method.line()).append(", ");
+            sb.append("\"character\": ").append(method.column()).append(", ");
+            if (method.entryPoint() != null) {
+                sb.append("\"entryPoint\": { \"kind\": \"").append(escape(method.entryPoint().kind()))
+                        .append("\", \"label\": \"").append(escape(method.entryPoint().label())).append("\" }, ");
+            }
+            sb.append("\"callers\": ");
+            writeCallers(sb, method.callers());
+            sb.append(" }");
+        }
+        sb.append(first ? "}\n" : "\n    }\n");
+        sb.append("  }\n");
+    }
+
+    private static void writeCallers(StringBuilder sb, List<CallGraph.Caller> callers) {
+        sb.append("[");
+        for (int i = 0; i < callers.size(); i++) {
+            CallGraph.Caller caller = callers.get(i);
+            sb.append(i == 0 ? "" : ", ").append("{ \"method\": \"").append(escape(caller.method())).append("\"");
+            if (caller.inferred()) {
+                sb.append(", \"inferred\": true");
+            }
+            sb.append(" }");
+        }
+        sb.append("]");
     }
 
     private static long countDistinctFiles(List<Diagnostic> diagnostics) {

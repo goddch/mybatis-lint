@@ -41,4 +41,36 @@ export interface AnalyzerResult {
   schemaVersion: number;
   summary: AnalyzerSummary;
   diagnostics: AnalyzerDiagnostic[];
+  /** Where statements are called from; present only when `--call-graph` was given. */
+  callGraph?: AnalyzerCallGraph;
+}
+
+/** A method that calls a statement or another method. `inferred`: matched by name only, the receiver type was unknown. */
+export interface AnalyzerCaller {
+  method: string;
+  inferred?: boolean;
+}
+
+/** Where a call chain starts: an HTTP endpoint, a scheduled job, a message listener or `main`. */
+export interface AnalyzerEntryPoint {
+  kind: 'http' | 'scheduled' | 'listener' | 'main' | string;
+  label: string;
+}
+
+export interface AnalyzerCallGraphMethod {
+  /** Such as `UserServiceImpl.getUser`. */
+  label: string;
+  uri: string;
+  /** 1-based position of the method name. */
+  line: number;
+  character: number;
+  entryPoint?: AnalyzerEntryPoint;
+  callers: AnalyzerCaller[];
+}
+
+export interface AnalyzerCallGraph {
+  /** The direct callers of each statement: its mapper method, and methods that name it in a string. */
+  statements: Array<{ namespace: string; id: string; callers: AnalyzerCaller[] }>;
+  /** Keyed by method id (`fully.qualified.Type#name/arity`). */
+  methods: Record<string, AnalyzerCallGraphMethod>;
 }

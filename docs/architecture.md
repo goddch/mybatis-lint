@@ -37,6 +37,10 @@ lines a future split would follow, so extracting modules later (e.g. a
   names, `@Param` values, parameter and return types); `JavaTypeIndex`
   records classes and their fields/setters. Nothing is compiled or resolved
   against a classpath, so ambiguous or unresolved types are skipped.
+  `CallGraph` (only with `--call-graph`) finds which methods call which, from
+  field, parameter and local variable types, imports and the same package,
+  and keeps the methods reachable upward from mapper methods, marking HTTP
+  endpoints, `@Scheduled` jobs, listeners and `main` as entry points.
 - `xml` — the rule checks. `MapperXmlAnalyzer` parses each file with SAX
   (`SafeXmlParserFactory`) for the basic structural rules, then runs the
   DOM-based validators:
@@ -126,6 +130,9 @@ if the output shape grows significantly more complex, revisit this decision.
 - `src/insertColumnHints.ts` — finds which INSERT column each `VALUES` value
   or `SELECT` item belongs to, for the faint, lined-up text `extension.ts` shows at the end of each line. It
   reads the open document directly, so it does not run the analyzer.
+- `src/callTree.ts` — turns the analyzer's `callGraph` into the "MyBatis
+  Callers" tree (children built on expand, recursive calls not repeated) and
+  the "Called from ..." CodeLens summary (entry points reached, HTTP first).
 - `src/navigation.ts` — finds, in raw XML / Java text, what a "Go to
   Definition" request points at (a statement id, `<include refid>`,
   `resultMap`) and where its target is; `extension.ts` searches the files.

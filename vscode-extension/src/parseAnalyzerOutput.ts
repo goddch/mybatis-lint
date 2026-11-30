@@ -23,5 +23,19 @@ export function parseAnalyzerOutput(stdout: string): AnalyzerResult {
     throw new Error('MyBatis Lint: analyzer output did not match the expected schema.');
   }
 
-  return parsed as AnalyzerResult;
+  const result = parsed as AnalyzerResult;
+  // The call graph only feeds the callers view and CodeLens; a malformed one is dropped, not fatal.
+  const graph = result.callGraph as unknown;
+  if (graph !== undefined && !isCallGraph(graph)) {
+    delete result.callGraph;
+  }
+  return result;
+}
+
+function isCallGraph(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { statements, methods } = value as Record<string, unknown>;
+  return Array.isArray(statements) && typeof methods === 'object' && methods !== null && !Array.isArray(methods);
 }

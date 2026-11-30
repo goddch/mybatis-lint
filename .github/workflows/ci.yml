@@ -56,5 +56,14 @@ jobs:
       - run: npm run compile
       - run: npm run lint
       - run: npm test
+      # The end-to-end tests run a check, which needs the analyzer jar (found next to the
+      # extension in analyzer/build/libs) and a Java runtime (JAVA_HOME from setup-java).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build analyzer jar
+        run: ./gradlew jar --no-daemon
+        working-directory: analyzer
       # Starts a real VS Code with the extension; xvfb-run gives it a display on the runner.
       - run: xvfb-run -a npm run test:e2e

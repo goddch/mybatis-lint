@@ -17,6 +17,8 @@ export interface AnalyzerRunOptions {
   sqlDialect?: string;
   /** The language of the diagnostic messages. */
   language?: DisplayLanguage;
+  /** Also build the call graph for the callers view and CodeLens (`--call-graph`). */
+  callGraph?: boolean;
 }
 
 export interface AnalyzerRunResult {
@@ -34,6 +36,7 @@ export function buildAnalyzerArgs(
   disabledRules: string[] = [],
   sqlDialect = 'auto',
   language: DisplayLanguage = 'en',
+  callGraph = false,
 ): string[] {
   return [
     // The analyzer runs for a second or two per save, which is too short for the optimizing
@@ -41,7 +44,7 @@ export function buildAnalyzerArgs(
     '-XX:TieredStopAtLevel=1',
     '-jar',
     jarPath,
-    ...buildRequestArgs(workspacePath, excludes, disabledRules, sqlDialect, language),
+    ...buildRequestArgs(workspacePath, excludes, disabledRules, sqlDialect, language, callGraph),
   ];
 }
 
@@ -52,6 +55,7 @@ export function buildRequestArgs(
   disabledRules: string[] = [],
   sqlDialect = 'auto',
   language: DisplayLanguage = 'en',
+  callGraph = false,
 ): string[] {
   // `auto` and `en` are the analyzer's defaults, so they are left out and an older analyzer jar still accepts the request.
   const dialect = sqlDialect.trim();
@@ -60,6 +64,7 @@ export function buildRequestArgs(
     ...repeatedOption('--disable', disabledRules),
     ...(dialect.length > 0 && dialect !== 'auto' ? ['--sql-dialect', dialect] : []),
     ...(language === 'ja' ? ['--lang', 'ja'] : []),
+    ...(callGraph ? ['--call-graph'] : []),
     workspacePath,
   ];
 }
@@ -87,7 +92,15 @@ export function runAnalyzer(
   spawnFn: SpawnFn = defaultSpawn,
 ): Promise<AnalyzerRunResult> {
   const { javaPath, jarPath, workspacePath, excludes, disabledRules } = options;
-  const args = buildAnalyzerArgs(jarPath, workspacePath, excludes, disabledRules, options.sqlDialect, options.language);
+  const args = buildAnalyzerArgs(
+    jarPath,
+    workspacePath,
+    excludes,
+    disabledRules,
+    options.sqlDialect,
+    options.language,
+    options.callGraph,
+  );
 
   return new Promise((resolve, reject) => {
     const child = spawnFn(javaPath, args);
