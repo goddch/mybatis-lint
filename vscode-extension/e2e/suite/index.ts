@@ -142,6 +142,24 @@ WHERE u.USER_NAME = :name
   ],
 ];
 
+tests.push([
+  'shows where a statement is called from, up to the API endpoint',
+  async () => {
+    // The callers come from the analyzer, so run a check first.
+    await vscode.commands.executeCommand('mybatisLint.checkWorkspace');
+    const xml = await open(XML);
+    const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>('vscode.executeCodeLensProvider', xml.uri);
+    const titles = lenses.map((lens) => lens.command?.title ?? '');
+    assert.ok(titles.includes('Called from GET /api/users/{id}'), titles.join(' | '));
+
+    const editor = await vscode.window.showTextDocument(xml);
+    const position = positionOf(xml, 'id="findById"', 5);
+    editor.selection = new vscode.Selection(position, position);
+    const lines = await vscode.commands.executeCommand<string[]>('mybatisLint.showCallers');
+    assert.deepEqual(lines, ['UserMapper.findById', '  UserController.show GET /api/users/{id}']);
+  },
+]);
+
 export async function run(): Promise<void> {
   const extension = vscode.extensions.all.find((candidate) => candidate.packageJSON?.name === 'mybatis-lint');
   assert.ok(extension, 'the extension is installed');

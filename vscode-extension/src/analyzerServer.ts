@@ -56,6 +56,7 @@ export class AnalyzerServer {
       options.disabledRules,
       options.sqlDialect,
       options.language,
+      options.callGraph,
     );
     if (args.some((arg) => /[\t\r\n]/.test(arg))) {
       return Promise.reject(new Error('MyBatis Lint: a path or setting contains a tab or line break.'));

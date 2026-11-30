@@ -229,6 +229,13 @@ VS Code extension follows the display language, and the `mybatisLint.language`
 setting (`auto` / `en` / `ja`) fixes one; it also applies to the SQL preview,
 quick fixes, CodeLens and notifications. Rule IDs stay in English.
 
+`--call-graph` adds where each statement is called from (mapper method, the
+services that call it, up to `@GetMapping` endpoints, `@Scheduled` jobs and
+listeners) to the JSON, as `callGraph`
+([`docs/diagnostics-schema.md`](docs/diagnostics-schema.md#call-graph---call-graph)).
+The VS Code extension uses it for the "MyBatis Callers" view and the
+"Called from ..." CodeLens.
+
 `java -jar build/libs/analyzer.jar --server` keeps the analyzer running and
 reads one request per line (see [`docs/diagnostics-schema.md`](docs/diagnostics-schema.md#server-mode)).
 The VS Code extension uses it so that checks after the first one take a

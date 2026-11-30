@@ -29,6 +29,8 @@ import java.util.List;
  * default, guessed from the project's settings and build files), {@code off},
  * {@code oracle}, {@code postgresql} or {@code mysql}. {@code --lang} picks the
  * language of the messages: {@code en} (the default) or {@code ja}.
+ * {@code --call-graph} adds the call graph the extension uses to show where a
+ * statement is called from.
  *
  * <p>Emits a single, deterministic JSON document to stdout (see
  * {@code docs/diagnostics-schema.md}) and exits with a non-zero status code
@@ -41,7 +43,7 @@ import java.util.List;
 public final class Main {
 
     private static final String USAGE =
-            "Usage: java -jar analyzer.jar [--exclude <glob>]... [--disable <rule>]... [--sql-dialect <db>] [--lang <en|ja>]\n"
+            "Usage: java -jar analyzer.jar [--exclude <glob>]... [--disable <rule>]... [--sql-dialect <db>] [--lang <en|ja>] [--call-graph]\n"
                     + "       <workspace-directory>\n"
                     + "       java -jar analyzer.jar --server";
 
@@ -50,13 +52,14 @@ public final class Main {
 
     /** 1 回の解析の指定。引数が正しくなければ {@link #parse} は null を返す。 */
     private record Request(List<String> excludes, List<String> disabledRules, String sqlDialect, Language language,
-                           String workspace) {
+                           boolean callGraph, String workspace) {
 
         static Request parse(String[] args) {
             List<String> excludes = new ArrayList<>();
             List<String> disabledRules = new ArrayList<>();
             String sqlDialect = "auto";
             Language language = Language.EN;
+            boolean callGraph = false;
             String workspace = null;
             for (int i = 0; i < args.length; i++) {
                 if ("--exclude".equals(args[i]) && i + 1 < args.length) {
@@ -70,13 +73,17 @@ public final class Main {
                     if (language == null) {
                         return null;
                     }
+                } else if ("--call-graph".equals(args[i])) {
+                    callGraph = true;
                 } else if (workspace == null && !args[i].startsWith("--")) {
                     workspace = args[i];
                 } else {
                     return null;
                 }
             }
-            return workspace == null ? null : new Request(excludes, disabledRules, sqlDialect, language, workspace);
+            return workspace == null
+                    ? null
+                    : new Request(excludes, disabledRules, sqlDialect, language, callGraph, workspace);
         }
 
         AnalyzerCli.Result run(AnalyzerCli.Caches caches) {
@@ -84,9 +91,8 @@ public final class Main {
             for (String unknown : DiagnosticFilter.unknownRuleIds(disabledRules)) {
                 System.err.println("Unknown rule id in --disable: " + unknown);
             }
-            return new AnalyzerCli(ExcludePatterns.of(excludes), disabledRules)
-                    .withSqlDialect(sqlDialect)
-                    .run(Path.of(workspace), caches);
+            AnalyzerCli cli = new AnalyzerCli(ExcludePatterns.of(excludes), disabledRules).withSqlDialect(sqlDialect);
+            return (callGraph ? cli.withCallGraph() : cli).run(Path.of(workspace), caches);
         }
     }
 
@@ -104,7 +110,8 @@ public final class Main {
         AnalyzerCli.Result result = request.run(null);
 
         PrintStream stdout = new PrintStream(System.out, true, StandardCharsets.UTF_8);
-        stdout.print(JsonWriter.write(result.getDiagnostics(), result.getMapperFileCount(), request.language()));
+        stdout.print(JsonWriter.write(result.getDiagnostics(), result.getMapperFileCount(), request.language(),
+                result.getCallGraph()));
         stdout.flush();
 
         System.exit(result.hasErrors() ? 1 : 0);
@@ -135,7 +142,8 @@ public final class Main {
                 } else {
                     try {
                         AnalyzerCli.Result result = request.run(caches);
-                        body = JsonWriter.write(result.getDiagnostics(), result.getMapperFileCount(), request.language())
+                        body = JsonWriter.write(result.getDiagnostics(), result.getMapperFileCount(), request.language(),
+                                        result.getCallGraph())
                                 .getBytes(StandardCharsets.UTF_8);
                     } catch (RuntimeException | OutOfMemoryError e) {
                         // 1 回の失敗でプロセスを終わらせない。拡張は長さ 0 の応答を失敗として扱う。

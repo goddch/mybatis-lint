@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!-- 呼び出し元の表示(callGraph)を確かめる見本。findById は API 1 つとバッチから、updateName は API 1 つから呼ばれる。 -->
+<mapper namespace="com.example.mapper.UserMapper">
+  <select id="findById" resultType="map">
+    SELECT ID, NAME FROM USERS WHERE ID = #{id}
+  </select>
+  <update id="updateName">
+    UPDATE USERS SET NAME = #{name} WHERE ID = #{id}
+  </update>
+  <select id="countAll" resultType="int">
+    SELECT COUNT(*) FROM USERS
+  </select>
+</mapper>
