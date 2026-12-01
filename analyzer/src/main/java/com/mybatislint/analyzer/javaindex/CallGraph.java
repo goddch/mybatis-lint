@@ -2,7 +2,6 @@ package com.mybatislint.analyzer.javaindex;
 
 import com.github.javaparser.ast.CompilationUnit;
 import com.github.javaparser.ast.ImportDeclaration;
-import com.github.javaparser.ast.Node;
 import com.github.javaparser.ast.NodeList;
 import com.github.javaparser.ast.body.BodyDeclaration;
 import com.github.javaparser.ast.body.CallableDeclaration;
@@ -36,6 +35,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -165,6 +165,10 @@ public final class CallGraph {
         private final Map<String, Set<String>> statementStringCallers = new HashMap<>();
         // メソッドのキー → 宣言。
         private final Map<String, Declared> declared = new HashMap<>();
+        // 同じファイルの中の型(入れ子を含む)を、ファイルの中での名前で引く。
+        private final Map<CompilationUnit, Map<String, TypeInfo>> typesByUnit = new IdentityHashMap<>();
+        // ファイルごとの、型の名前を解決した結果。呼び出しのたびに import をたどり直さないため。
+        private final Map<CompilationUnit, Map<String, Optional<TypeInfo>>> resolved = new IdentityHashMap<>();
 
         private record Declared(TypeInfo type, CallableDeclaration<?> callable, String name, int arity) {
         }
@@ -201,6 +205,7 @@ public final class CallGraph {
             String label = outerLabel.isEmpty() ? type.getNameAsString() : outerLabel + "." + type.getNameAsString();
             TypeInfo info = new TypeInfo(qualifiedName, label, file, unit, type);
             types.putIfAbsent(qualifiedName, info);
+            typesByUnit.computeIfAbsent(unit, k -> new HashMap<>()).putIfAbsent(label, info);
             if (type instanceof ClassOrInterfaceDeclaration classOrInterface) {
                 classOrInterface.getExtendedTypes().forEach(t -> info.supertypeNames.add(rawName(t)));
                 classOrInterface.getImplementedTypes().forEach(t -> info.supertypeNames.add(rawName(t)));
@@ -236,11 +241,12 @@ public final class CallGraph {
 
         private void collectCalls(TypeInfo type, CallableDeclaration<?> callable) {
             String callerKey = key(type, callableName(callable), callable.getParameters().size());
+            Map<String, String> locals = localTypes(callable);
             for (MethodCallExpr call : callable.findAll(MethodCallExpr.class)) {
                 String name = call.getNameAsString();
                 int arity = call.getArguments().size();
                 recordStatementString(callerKey, call);
-                List<TypeInfo> targets = targetTypes(type, callable, call);
+                List<TypeInfo> targets = targetTypes(type, locals, call);
                 if (targets == null) {
                     unresolvedCallers.computeIfAbsent(signature(name, arity), k -> new LinkedHashSet<>()).add(callerKey);
                     continue;
@@ -270,7 +276,7 @@ public final class CallGraph {
          * 呼び出し先の型の候補(見つかったメソッドを持つ最初の型を使う)。型が決まらなければ null。
          * ワークスペースの外の型(List など)が決まったときは空のリスト(呼び出し元として数えない)。
          */
-        private List<TypeInfo> targetTypes(TypeInfo type, CallableDeclaration<?> callable, MethodCallExpr call) {
+        private List<TypeInfo> targetTypes(TypeInfo type, Map<String, String> locals, MethodCallExpr call) {
             Optional<Expression> scope = call.getScope();
             if (scope.isEmpty() || scope.get() instanceof ThisExpr) {
                 return List.of(type);
@@ -284,7 +290,7 @@ public final class CallGraph {
             }
             if (expression instanceof NameExpr nameExpr) {
                 String name = nameExpr.getNameAsString();
-                String declaredType = localType(callable, call, name);
+                String declaredType = locals.get(name);
                 if (declaredType == null) {
                     declaredType = fieldTypeInChain(type, name, new LinkedHashSet<>());
                 }
@@ -309,19 +315,20 @@ public final class CallGraph {
             return resolved == null ? List.of() : List.of(resolved);
         }
 
-        /** メソッドの引数、ラムダの型付きの引数、ローカル変数のうち、名前が合うものの型。 */
-        private static String localType(CallableDeclaration<?> callable, Node at, String name) {
+        /**
+         * メソッドの引数、ラムダの引数、ローカル変数の名前 → 型。同じ名前が複数あれば最初のもの。
+         * 型を書かないラムダの引数は {@code var} と同じく「分からない」にする。
+         */
+        private static Map<String, String> localTypes(CallableDeclaration<?> callable) {
+            Map<String, String> locals = new HashMap<>();
             for (Parameter parameter : callable.findAll(Parameter.class)) {
-                if (parameter.getNameAsString().equals(name)) {
-                    return parameter.getType().isUnknownType() ? "var" : rawName(parameter.getType());
-                }
+                locals.putIfAbsent(parameter.getNameAsString(),
+                        parameter.getType().isUnknownType() ? "var" : rawName(parameter.getType()));
             }
             for (VariableDeclarator variable : callable.findAll(VariableDeclarator.class)) {
-                if (variable.getNameAsString().equals(name)) {
-                    return rawName(variable.getType());
-                }
+                locals.putIfAbsent(variable.getNameAsString(), rawName(variable.getType()));
             }
-            return null;
+            return locals;
         }
 
         private String fieldTypeInChain(TypeInfo type, String name, Set<TypeInfo> visited) {
@@ -377,6 +384,16 @@ public final class CallGraph {
             if (name == null || name.isEmpty()) {
                 return null;
             }
+            Map<String, Optional<TypeInfo>> cache = resolved.computeIfAbsent(unit, k -> new HashMap<>());
+            Optional<TypeInfo> cached = cache.get(name);
+            if (cached == null) {
+                cached = Optional.ofNullable(resolveTypeUncached(name, unit));
+                cache.put(name, cached);
+            }
+            return cached.orElse(null);
+        }
+
+        private TypeInfo resolveTypeUncached(String name, CompilationUnit unit) {
             if (types.containsKey(name)) {
                 return types.get(name);
             }
@@ -397,10 +414,9 @@ public final class CallGraph {
                 return samePackage;
             }
             // 同じファイルの中のクラス(入れ子を含む)。
-            for (TypeInfo candidate : types.values()) {
-                if (candidate.unit == unit && candidate.label.equals(name)) {
-                    return candidate;
-                }
+            TypeInfo sameFile = typesByUnit.getOrDefault(unit, Map.of()).get(name);
+            if (sameFile != null) {
+                return sameFile;
             }
             TypeInfo found = null;
             for (ImportDeclaration imported : unit.getImports()) {

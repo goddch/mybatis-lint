@@ -133,6 +133,11 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     }),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('mybatisLint.callers') && !callersEnabled()) {
+        // Turned off: drop the callers now instead of waiting for the next check.
+        callTree = undefined;
+        callTreeChanged.fire();
+      }
       if (event.affectsConfiguration('mybatisLint.codeLens') || affectsLanguage(event)) {
         codeLensesChanged.fire();
       }
@@ -981,7 +986,7 @@ async function checkWorkspace(checkContext: CheckContext, trigger: Trigger): Pro
           disabledRules,
           sqlDialect,
           language,
-          callGraph: true,
+          callGraph: callersEnabled(),
         }),
     );
     for (const line of stderr.split(/\r?\n/).filter((text) => text.trim().length > 0)) {
@@ -989,7 +994,7 @@ async function checkWorkspace(checkContext: CheckContext, trigger: Trigger): Pro
     }
     const result = parseAnalyzerOutput(stdout);
     const grouped = groupDiagnosticsByUri(result.diagnostics);
-    callTree = result.callGraph ? new CallTree(result.callGraph) : undefined;
+    callTree = result.callGraph && callersEnabled() ? new CallTree(result.callGraph) : undefined;
     callTreeChanged.fire();
 
     // Replace everything at once, after the new results are ready, so the
@@ -1171,4 +1176,9 @@ function statementAtCursor(): StatementTarget | undefined {
     : undefined;
   const id = statement?.attributes.get('id');
   return namespace && id ? { uri: editor.document.uri.toString(), namespace, id } : undefined;
+}
+
+/** Whether to build the call graph (`mybatisLint.callers`). Off skips it in the analyzer too. */
+function callersEnabled(): boolean {
+  return vscode.workspace.getConfiguration('mybatisLint').get<boolean>('callers', true);
 }

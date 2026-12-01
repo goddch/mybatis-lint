@@ -73,6 +73,8 @@ findById（UserMapper.xml）
 - Java 拡張には頼らず、ワークスペースの Java ソースだけで判定します。フィールドや引数の型から呼び出し先を決め、
   Service のインターフェースと実装の間もつなぎます。型が決まらず名前だけで結び付けたものには「（推定）」と付きます
 - チェック（保存時か **MyBatis Lint: Check Workspace**）が終わるたびに更新されます
+- 呼び出し元を調べると、チェックが少し遅くなります（Java 2,000 ファイルで 0.1〜0.3 秒ほど）。とても大きなプロジェクトで
+  気になるときや、表示がおかしいときは、設定 `mybatisLint.callers` をオフにすると、ほかのチェックはそのままで止められます
 
 ## 編集を助ける機能
 
@@ -127,6 +129,7 @@ findById（UserMapper.xml）
 | `mybatisLint.sqlDialect` | SQL の構文チェックに使う DB（`auto` / `oracle` / `postgresql` / `mysql` / `off`）。既定の `auto` は設定ファイルとビルドファイルから推定します |
 | `mybatisLint.language` | 警告文、SQL プレビュー、クイックフィックス、CodeLens の言語（`auto` / `en` / `ja`）。既定の `auto` は VS Code の表示言語に合わせます。ルール ID は英語のままです |
 | `mybatisLint.insertColumnHints` | INSERT の列名ヒントの表示（`all` / `differentNames` / `off`） |
+| `mybatisLint.callers` | statement の呼び出し元を調べて、MyBatis Callers ビューと「呼び出し元: …」の表示に使うか（既定はオン）。オフにしても、ほかのチェックには影響しません |
 | `mybatisLint.codeLens` | CodeLens を表示するか（既定はオン） |
 | `mybatisLint.keepAnalyzerRunning` | 解析エンジンを起動したままにして、2 回目以降のチェックを速くするか（既定はオン） |
 | `mybatisLint.disabledRules` | 報告しないルール（例: `unknown-select-alias`）。`mybatis-lint/` は省略できます |

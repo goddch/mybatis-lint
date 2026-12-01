@@ -30,6 +30,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Orchestrates discovery + analysis of every mapper XML file under a
@@ -191,7 +192,7 @@ public final class AnalyzerCli {
                 .validate(file -> relativize(workspaceRoot, file)));
         diagnostics.addAll(checkSqlSyntax(workspaceRoot, mapperFiles));
         // 止められたルールや抑制コメントの対象は、どのルールでも同じ扱いにするため最後にまとめて除く。
-        CallGraph callGraph = buildCallGraph ? CallGraph.build(javaSources, statementIds(statementIndex)) : null;
+        CallGraph callGraph = buildCallGraph ? callGraph(javaSources, statementIndex) : null;
         return new Result(new DiagnosticFilter(disabledRules).apply(diagnostics), mapperFileCount, callGraph);
     }
 
@@ -227,6 +228,23 @@ public final class AnalyzerCli {
                 + " statement(s), skipped " + stats.skipped() + " (${...}, unknown database, or SQL the parser"
                 + " cannot read).");
         return output.diagnostics();
+    }
+
+    /**
+     * 呼び出しグラフは表示のためだけのものなので、作れなくても警告の解析は止めない。
+     * 想定していない書き方のソースで失敗したときは、空のグラフにして理由を stderr(拡張機能のログ)に出す。
+     */
+    private static CallGraph callGraph(JavaSources javaSources, MapperStatementIndex statementIndex) {
+        return callGraphOrEmpty(() -> CallGraph.build(javaSources, statementIds(statementIndex)));
+    }
+
+    static CallGraph callGraphOrEmpty(Supplier<CallGraph> build) {
+        try {
+            return build.get();
+        } catch (RuntimeException | StackOverflowError e) {
+            System.err.println("Call graph skipped: " + e);
+            return CallGraph.empty();
+        }
     }
 
     private static Map<String, Set<String>> statementIds(MapperStatementIndex index) {
