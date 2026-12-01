@@ -1,6 +1,6 @@
 # 変更履歴
 
-## 未リリース
+## 1.1.0
 
 - statement の呼び出し元を、Mapper のメソッドから Service、Controller の API までさかのぼって表示する
   **MyBatis Callers** ビューと、statement の上の「呼び出し元: GET /api/... 」の表示を追加しました
