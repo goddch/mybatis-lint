@@ -99,6 +99,11 @@
           "default": [],
           "markdownDescription": "Rules whose problems are not reported, for example `unknown-select-alias` (the `mybatis-lint/` prefix is optional). To silence a single place instead, put `mybatis-lint-disable-next-line <rule>` in a comment on the line above it."
         },
+        "mybatisLint.callers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Find where each statement is called from, for the MyBatis Callers view and the \"Called from ...\" CodeLens. Turn it off if checks get slow on a very large project; the other checks are not affected."
+        },
         "mybatisLint.codeLens": {
           "type": "boolean",
           "default": true,
