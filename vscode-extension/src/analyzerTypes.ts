@@ -51,9 +51,12 @@ export interface AnalyzerCaller {
   inferred?: boolean;
 }
 
-/** Where a call chain starts: an HTTP endpoint, a scheduled job, a message listener or `main`. */
+/**
+ * Where a call chain starts: an HTTP endpoint, a controller method without a URL annotation,
+ * a scheduled job, a message listener or `main`.
+ */
 export interface AnalyzerEntryPoint {
-  kind: 'http' | 'scheduled' | 'listener' | 'main' | string;
+  kind: 'http' | 'controller' | 'scheduled' | 'listener' | 'main' | string;
   label: string;
 }
 

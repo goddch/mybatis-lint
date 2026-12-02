@@ -72,6 +72,9 @@ findById（UserMapper.xml）
 - 木の行を押すと、そのメソッドに移動します
 - Java 拡張には頼らず、ワークスペースの Java ソースだけで判定します。フィールドや引数の型から呼び出し先を決め、
   Service のインターフェースと実装の間もつなぎます。型が決まらず名前だけで結び付けたものには「（推定）」と付きます
+- `@GetMapping` などの注釈がない Controller（Struts の Action のような作り）も入口として扱い、URL の代わりに
+  「UserListAction.execute」のようにクラス名とメソッド名を表示します。対象は `@Controller` / `@RestController` のクラスと、
+  名前が `Controller` や `Action` で終わるクラスの public メソッドです
 - チェック（保存時か **MyBatis Lint: Check Workspace**）が終わるたびに更新されます
 - 呼び出し元を調べると、チェックが少し遅くなります（Java 2,000 ファイルで 0.1〜0.3 秒ほど）。とても大きなプロジェクトで
   気になるときや、表示がおかしいときは、設定 `mybatisLint.callers` をオフにすると、ほかのチェックはそのままで止められます

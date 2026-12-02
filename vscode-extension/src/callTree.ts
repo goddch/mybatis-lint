@@ -84,8 +84,8 @@ export class CallTree {
       queue.push(...method.callers.map((caller) => caller.method));
     }
     const entryPoints = [...found.values()];
-    // Stable sort: HTTP endpoints first, otherwise in the order they were found (nearest first).
-    entryPoints.sort((a, b) => Number(b.kind === 'http') - Number(a.kind === 'http'));
+    // Stable sort: endpoints with a URL first, then controller methods, otherwise in the order found (nearest first).
+    entryPoints.sort((a, b) => entryPointRank(a) - entryPointRank(b));
     const callerCount = [...seen].filter((key) => !mapperMethods.has(key) && this.graph.methods[key]).length;
     return { entryPoints, callerCount, truncated };
   }
@@ -115,6 +115,10 @@ export class CallTree {
     }
     return nodes;
   }
+}
+
+function entryPointRank(entryPoint: AnalyzerEntryPoint): number {
+  return entryPoint.kind === 'http' ? 0 : entryPoint.kind === 'controller' ? 1 : 2;
 }
 
 /** The CodeLens text for a statement, such as `API: GET /api/users/{id} +1`. Undefined when nothing calls it. */
