@@ -173,6 +173,79 @@ class CallGraphTest {
         assertFalse(graph.isEmpty());
     }
 
+    @Test
+    void treatsControllerMethodsWithoutUrlAnnotationsAsEntryPoints(@TempDir Path workspace) throws IOException {
+        write(workspace, "UserMapper.java", """
+                package com.example;
+                public interface UserMapper { Object find(long id); }
+                """);
+        write(workspace, "UserService.java", """
+                package com.example;
+                public class UserService {
+                    private UserMapper mapper;
+                    public Object load(long id) { return mapper.find(id); }
+                }
+                """);
+        // 注釈を使わない Controller(Struts の Action や社内フレームワークのようなもの)。
+        write(workspace, "UserController.java", """
+                package com.example;
+                public class UserController {
+                    private UserService service;
+                    public Object show(long id) { return lookup(id); }
+                    private Object lookup(long id) { return service.load(id); }
+                }
+                """);
+        write(workspace, "UserListAction.java", """
+                package com.example;
+                public class UserListAction {
+                    private UserService service;
+                    public String execute() { service.load(1L); return "ok"; }
+                }
+                """);
+        write(workspace, "AdminPage.java", """
+                package com.example;
+                @Controller
+                public class AdminPage {
+                    private UserService service;
+                    String view(long id) { service.load(id); return "admin"; }
+                }
+                """);
+        write(workspace, "UserHelper.java", """
+                package com.example;
+                public class UserHelper {
+                    private UserService service;
+                    public void warm() { service.load(0L); }
+                }
+                """);
+        CallGraph graph = graph(workspace, Map.of("com.example.UserMapper", Set.of("find")));
+
+        assertEquals(Set.of("UserController.show", "UserListAction.execute", "AdminPage.view"),
+                Set.copyOf(labels(graph.entryPointsOf("com.example.UserMapper", "find"))));
+        assertEquals("controller", graph.methods().get("com.example.UserController#show/1").entryPoint().kind());
+        // private の補助メソッドや、Controller でないクラスは入口にしない。
+        assertNull(graph.methods().get("com.example.UserController#lookup/1").entryPoint());
+        assertNull(graph.methods().get("com.example.UserHelper#warm/0").entryPoint());
+    }
+
+    @Test
+    void keepsTheUrlWhenAControllerHasAMappingAnnotation(@TempDir Path workspace) throws IOException {
+        write(workspace, "UserMapper.java", """
+                package com.example;
+                public interface UserMapper { Object find(long id); }
+                """);
+        write(workspace, "UserController.java", """
+                package com.example;
+                @RestController
+                @RequestMapping("/api/users")
+                public class UserController {
+                    private UserMapper mapper;
+                    @GetMapping("/{id}") public Object show(long id) { return mapper.find(id); }
+                }
+                """);
+        CallGraph graph = graph(workspace, Map.of("com.example.UserMapper", Set.of("find")));
+        assertEquals(List.of("GET /api/users/{id}"), labels(graph.entryPointsOf("com.example.UserMapper", "find")));
+    }
+
     private static CallGraph graph(Path workspace, Map<String, Set<String>> statements) {
         return CallGraph.build(JavaSources.parse(workspace, ExcludePatterns.none()), statements);
     }

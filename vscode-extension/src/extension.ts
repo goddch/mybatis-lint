@@ -1067,7 +1067,13 @@ interface StatementTarget {
 
 type CallersItem = { kind: 'statement'; target: StatementTarget } | { kind: 'method'; node: CallTreeNode };
 
-const ENTRY_POINT_ICONS: Record<string, string> = { http: 'globe', scheduled: 'watch', listener: 'mail', main: 'play' };
+const ENTRY_POINT_ICONS: Record<string, string> = {
+  http: 'globe',
+  controller: 'globe',
+  scheduled: 'watch',
+  listener: 'mail',
+  main: 'play',
+};
 
 /**
  * The "MyBatis Callers" view: a statement, the mapper method behind it, and the methods that

@@ -60,7 +60,8 @@ import java.util.Set;
  * </ul>
  *
  * <p>グラフに入れるのは、mapper のメソッドからさかのぼれるメソッドだけ。API の入口
- * ({@code @GetMapping} など)、バッチ({@code @Scheduled})、メッセージの受け口、{@code main} には印を付ける。</p>
+ * ({@code @GetMapping} など)、バッチ({@code @Scheduled})、メッセージの受け口、{@code main}、
+ * URL の注釈がない Controller のメソッドには印を付ける。</p>
  */
 public final class CallGraph {
 
@@ -78,7 +79,7 @@ public final class CallGraph {
             "EventListener", "TransactionalEventListener", "KafkaListener", "JmsListener", "RabbitListener",
             "SqsListener", "StreamListener");
 
-    /** 呼び出しの入口になるメソッドの種類と表示。{@code kind} は http / scheduled / listener / main。 */
+    /** 呼び出しの入口になるメソッドの種類と表示。{@code kind} は http / controller / scheduled / listener / main。 */
     public record EntryPoint(String kind, String label) {
     }
 
@@ -575,7 +576,32 @@ public final class CallGraph {
                     && method.getNameAsString().equals("main") && method.getParameters().size() == 1) {
                 return new EntryPoint("main", "main");
             }
+            if (isControllerMethod(callable, type)) {
+                return new EntryPoint("controller", declaration.type().label + "." + callable.getNameAsString());
+            }
             return null;
+        }
+
+        /**
+         * URL の注釈がなくても、Controller のメソッドなら呼び出しの入口とみなす。
+         * Struts の Action や社内フレームワークのように、注釈を使わずに画面や API を受けるプロジェクトでは、
+         * Controller まで辿れても入口が見つからなかったため。{@code @Controller} / {@code @RestController} の
+         * クラスか、名前が Controller / Action で終わるクラスの、static でない public メソッドを対象にする
+         * ({@code @Controller} のクラスは private 以外)。URL は分からないので、表示はクラス名とメソッド名にする。
+         */
+        private static boolean isControllerMethod(CallableDeclaration<?> callable, TypeDeclaration<?> type) {
+            if (!(callable instanceof MethodDeclaration method) || method.isStatic()
+                    || (type instanceof ClassOrInterfaceDeclaration classOrInterface && classOrInterface.isInterface())) {
+                return false;
+            }
+            boolean annotated = type.getAnnotations().stream()
+                    .map(annotation -> annotation.getName().getIdentifier())
+                    .anyMatch(name -> name.equals("Controller") || name.equals("RestController"));
+            if (annotated) {
+                return !method.isPrivate();
+            }
+            String name = type.getNameAsString();
+            return (name.endsWith("Controller") || name.endsWith("Action")) && method.isPublic();
         }
 
         private static String classPath(TypeDeclaration<?> type) {

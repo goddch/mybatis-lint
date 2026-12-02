@@ -61,7 +61,22 @@ test('says how many methods call a statement when no entry point is reached', ()
   const tree = new CallTree(GRAPH);
   const summary = tree.summary('a.UserMapper', 'internal');
   assert.deepEqual(summary.entryPoints, []);
-  assert.equal(summaryTitle(summary, uiStrings('en')), '1 callers, no endpoint found');
+  assert.equal(summaryTitle(summary, uiStrings('en')), 'Called from 1 methods');
+  assert.equal(summaryTitle(summary, uiStrings('ja')), '呼び出し元: 1 件のメソッド');
+});
+
+test('lists URL endpoints before controller methods without one', () => {
+  const graph: AnalyzerCallGraph = {
+    statements: [{ namespace: 'a.M', id: 's', callers: [{ method: 'm' }] }],
+    methods: {
+      m: method('M.s', ['action', 'api']),
+      action: method('UserListAction.execute', [], { kind: 'controller', label: 'UserListAction.execute' }),
+      api: method('UserController.show', [], { kind: 'http', label: 'GET /api/users/{id}' }),
+    },
+  };
+  const summary = new CallTree(graph).summary('a.M', 's');
+  assert.deepEqual(summary.entryPoints.map((point) => point.label), ['GET /api/users/{id}', 'UserListAction.execute']);
+  assert.equal(summaryTitle(summary, uiStrings('ja')), '呼び出し元: GET /api/users/{id} ほか 1 件');
 });
 
 test('shows nothing for statements the graph does not know', () => {

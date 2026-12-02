@@ -100,8 +100,11 @@ consumers must treat it as optional.
 - `entryPoint.kind` is `http` (Spring `@GetMapping` / `@PostMapping` / ... /
   `@RequestMapping`, joined with the class's `@RequestMapping`; JAX-RS
   `@GET` / ... with `@Path`), `scheduled` (`@Scheduled`), `listener`
-  (`@EventListener`, `@KafkaListener`, `@JmsListener`, `@RabbitListener`, ...)
-  or `main`.
+  (`@EventListener`, `@KafkaListener`, `@JmsListener`, `@RabbitListener`, ...),
+  `main`, or `controller`: a method with no URL annotation in a controller
+  (a non-private method of a `@Controller` / `@RestController` class, or a
+  public method of a class whose name ends with `Controller` or `Action`). Its
+  label is the class and method name, such as `UserListAction.execute`.
 - The graph can contain cycles (recursive calls). At most 5000 methods are
   included.
 
