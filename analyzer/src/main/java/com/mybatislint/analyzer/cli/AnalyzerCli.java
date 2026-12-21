@@ -77,15 +77,22 @@ public final class AnalyzerCli {
         private final List<Diagnostic> diagnostics;
         private final int mapperFileCount;
         private final CallGraph callGraph;
+        private final SqlDialect sqlDialect;
 
         public Result(List<Diagnostic> diagnostics, int mapperFileCount) {
-            this(diagnostics, mapperFileCount, null);
+            this(diagnostics, mapperFileCount, null, null);
         }
 
-        public Result(List<Diagnostic> diagnostics, int mapperFileCount, CallGraph callGraph) {
+        public Result(List<Diagnostic> diagnostics, int mapperFileCount, CallGraph callGraph, SqlDialect sqlDialect) {
             this.diagnostics = diagnostics;
             this.mapperFileCount = mapperFileCount;
             this.callGraph = callGraph;
+            this.sqlDialect = sqlDialect;
+        }
+
+        /** ワークスペース全体の DB。決まらなかったときと、構文チェックがオフのときは null。 */
+        public SqlDialect getSqlDialect() {
+            return sqlDialect;
         }
 
         /** {@link #withCallGraph()} を指定したときの呼び出しグラフ。指定しなければ null。 */
@@ -190,20 +197,22 @@ public final class AnalyzerCli {
         // 使われているかどうかは、ワークスペースのすべての XML と Java を見ないとわからない。
         diagnostics.addAll(new MapperUnusedDefinitionValidator(mapperFiles, javaIndex, javaSources)
                 .validate(file -> relativize(workspaceRoot, file)));
-        diagnostics.addAll(checkSqlSyntax(workspaceRoot, mapperFiles));
+        SqlSyntaxResult sqlSyntax = checkSqlSyntax(workspaceRoot, mapperFiles);
+        diagnostics.addAll(sqlSyntax.diagnostics());
         // 止められたルールや抑制コメントの対象は、どのルールでも同じ扱いにするため最後にまとめて除く。
         CallGraph callGraph = buildCallGraph ? callGraph(javaSources, statementIndex) : null;
-        return new Result(new DiagnosticFilter(disabledRules).apply(diagnostics), mapperFileCount, callGraph);
+        return new Result(new DiagnosticFilter(disabledRules).apply(diagnostics), mapperFileCount, callGraph,
+                sqlSyntax.dialect());
     }
 
     /**
      * SQL の構文チェック。どの DB の文法で読むかと、読めた statement の数を stderr に出す
      * (拡張機能のログに表示され、チェックが動いていないときに理由がわかる)。
      */
-    private List<Diagnostic> checkSqlSyntax(Path workspaceRoot, List<Path> mapperFiles) {
+    private SqlSyntaxResult checkSqlSyntax(Path workspaceRoot, List<Path> mapperFiles) {
         if (sqlDialectSetting.equalsIgnoreCase("off")) {
             System.err.println("SQL syntax check: off (turned off in the settings).");
-            return List.of();
+            return new SqlSyntaxResult(List.of(), null);
         }
         SqlDialect dialect;
         String reason;
@@ -227,7 +236,10 @@ public final class AnalyzerCli {
         System.err.println("SQL syntax check: " + target + ". Checked " + stats.checked()
                 + " statement(s), skipped " + stats.skipped() + " (${...}, unknown database, or SQL the parser"
                 + " cannot read).");
-        return output.diagnostics();
+        return new SqlSyntaxResult(output.diagnostics(), dialect);
+    }
+
+    private record SqlSyntaxResult(List<Diagnostic> diagnostics, SqlDialect dialect) {
     }
 
     /**

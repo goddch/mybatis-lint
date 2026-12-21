@@ -5,6 +5,7 @@ import { runAnalyzer } from './analyzerRunner';
 import type { AnalyzerRunOptions } from './analyzerRunner';
 import { AnalyzerServer } from './analyzerServer';
 import { CallTree, summaryTitle } from './callTree';
+import { canPrefillChat, chatPrompt } from './chatPrompt';
 import type { CallTreeNode } from './callTree';
 import { CheckScheduler, isRelevantForCheck } from './checkScheduler';
 import { groupDiagnosticsByUri, PlainDiagnosticSeverity } from './diagnosticsMapper';
@@ -55,6 +56,8 @@ type Trigger = 'command' | 'save';
 /** The call graph from the latest finished check, for the callers view and CodeLens. */
 let callTree: CallTree | undefined;
 const callTreeChanged = new vscode.EventEmitter<void>();
+/** The project's database according to the latest finished check, for the text sent to the chat. */
+let projectDatabase: string | undefined;
 
 interface CheckContext {
   extensionPath: string;
@@ -117,6 +120,7 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     sqlPreview,
     vscode.commands.registerCommand('mybatisLint.showSqlPreview', () => sqlPreview.show()),
+    vscode.commands.registerCommand('mybatisLint.sendSqlToChat', () => sqlPreview.sendToChat()),
   );
   const codeLensesChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(
@@ -569,6 +573,8 @@ class SqlPreview implements vscode.Disposable {
   /** Finishes when the constants of the statement shown have been read. */
   private constantsRead: Promise<void> = Promise.resolve();
   private lastSql = '';
+  /** Builds the text for the chat from the statement shown. */
+  private chatText: (() => string) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   /** Opens or reveals the panel; returns the SQL it shows (the end-to-end tests read it). */
@@ -639,6 +645,7 @@ class SqlPreview implements vscode.Disposable {
   private close(): void {
     this.panel = undefined;
     this.current = undefined;
+    this.chatText = undefined;
     // Java files may change while the panel is closed.
     this.constants.clear();
     clearTimeout(this.timer);
@@ -698,6 +705,31 @@ class SqlPreview implements vscode.Disposable {
     return state;
   }
 
+  /**
+   * Puts the SQL into the Copilot Chat input without sending it, so the user can add what to do
+   * with it. Without Copilot, the same text goes to the clipboard. Returns the text (the
+   * end-to-end tests read it).
+   */
+  async sendToChat(): Promise<string | undefined> {
+    await this.constantsRead;
+    const text = this.chatText?.();
+    if (!this.panel || text === undefined) {
+      return undefined;
+    }
+    const copilot = vscode.extensions.all.some((extension) => /^github\.copilot/i.test(extension.id));
+    if (copilot && canPrefillChat(vscode.version)) {
+      try {
+        await vscode.commands.executeCommand('workbench.action.chat.open', { query: text, isPartialQuery: true });
+        return text;
+      } catch {
+        // Chat can be turned off by settings or policy; fall back to the clipboard.
+      }
+    }
+    await vscode.env.clipboard.writeText(text);
+    void vscode.window.showInformationMessage(this.strings().chatCopied);
+    return text;
+  }
+
   private render(): void {
     if (!this.panel || !this.current) {
       return;
@@ -707,6 +739,7 @@ class SqlPreview implements vscode.Disposable {
     const namespace = root?.attributes.get('namespace') ?? '';
     const statement = root ? childElements(root).find((element) => PREVIEW_STATEMENTS.has(element.name) && element.attributes.get('id') === id) : undefined;
     if (!root || !statement) {
+      this.chatText = undefined;
       void this.panel.webview.postMessage({ type: 'render', reason: this.strings().missingStatement.replace('{0}', id) });
       return;
     }
@@ -725,6 +758,13 @@ class SqlPreview implements vscode.Disposable {
       this.readConstants(unread);
     }
     this.lastSql = result.sql;
+    this.chatText = () => {
+      // Typed values are always written in, whatever the panel shows, so nothing has to be asked again.
+      const { sql, parameters } =
+        previewStatement(statement, namespace, fragments, state.choices, 'values', state.values, state.auto, this.constants);
+      const database = statement.attributes.get('databaseId') || projectDatabase;
+      return chatPrompt({ sql, namespace, id, database, parameters, values: state.values }, displayLanguage());
+    };
     this.panel.title = `${this.strings().panelTitle}: ${id}`;
     void this.panel.webview.postMessage({
       type: 'render',
@@ -754,6 +794,8 @@ class SqlPreview implements vscode.Disposable {
       this.render();
     } else if (message.type === 'copy') {
       void vscode.env.clipboard.writeText(this.lastSql);
+    } else if (message.type === 'chat') {
+      void this.sendToChat();
     } else if (message.type === 'update' && this.current) {
       const state = this.state();
       state.choices = {
@@ -1024,6 +1066,7 @@ async function checkWorkspace(checkContext: CheckContext, trigger: Trigger): Pro
     }
     const result = parseAnalyzerOutput(stdout);
     const grouped = groupDiagnosticsByUri(result.diagnostics);
+    projectDatabase = result.summary.sqlDialect;
     callTree = result.callGraph && callersEnabled() ? new CallTree(result.callGraph) : undefined;
     callTreeChanged.fire();
 

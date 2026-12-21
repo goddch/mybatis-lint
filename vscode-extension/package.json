@@ -49,6 +49,10 @@
         "command": "mybatisLint.showSqlPreview",
         "title": "MyBatis Lint: Show SQL Preview",
         "icon": "$(open-preview)"
+      },
+      {
+        "command": "mybatisLint.sendSqlToChat",
+        "title": "%command.sendSqlToChat%"
       }
     ],
     "configuration": {
@@ -183,6 +187,19 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "mybatisLint.sendSqlToChat",
+          "when": "activeWebviewPanelId == 'mybatisLint.sqlPreview'"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "mybatisLint.sendSqlToChat",
+          "when": "editorTitleContextEditorId == 'mainThreadWebview-mybatisLint.sqlPreview' || !editorTitleContextEditorId && resourceScheme == 'webview-panel' && activeWebviewPanelId == 'mybatisLint.sqlPreview'",
+          "group": "1_mybatisLint"
+        }
+      ],
       "editor/title": [
         {
           "command": "mybatisLint.showSqlPreview",

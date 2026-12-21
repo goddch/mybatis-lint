@@ -4,6 +4,7 @@ import com.mybatislint.analyzer.cli.AnalyzerCli;
 import com.mybatislint.analyzer.model.Diagnostic;
 import com.mybatislint.analyzer.model.RuleIds;
 import com.mybatislint.analyzer.model.Severity;
+import com.mybatislint.analyzer.sql.SqlDialect;
 import com.mybatislint.analyzer.testutil.TestFixtures;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MapperSqlSyntaxValidatorTest {
@@ -79,6 +81,8 @@ class MapperSqlSyntaxValidatorTest {
         Files.writeString(workspace.resolve("application.yml"), "url: jdbc:mysql://localhost/app\n");
         assertEquals(1, syntaxErrors(new AnalyzerCli().run(workspace).getDiagnostics()).size());
         assertEquals(List.of(), syntaxErrors(new AnalyzerCli().withSqlDialect("off").run(workspace).getDiagnostics()));
+        assertEquals(SqlDialect.MYSQL, new AnalyzerCli().run(workspace).getSqlDialect());
+        assertNull(new AnalyzerCli().withSqlDialect("off").run(workspace).getSqlDialect());
     }
 
     @Test

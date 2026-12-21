@@ -7,6 +7,7 @@ written to stdout, so the output is always safe to parse directly.
 {
   "schemaVersion": 1,
   "summary": {
+    "sqlDialect": "oracle", // optional: "oracle" | "postgresql" | "mysql", the database the SQL syntax check used
     "mapperFileCount": 3, // number of analyzed files whose root element is <mapper> (malformed XML is not counted)
     "fileCount": 4,      // number of distinct files that produced at least one diagnostic
     "errorCount": 6,      // number of diagnostics with severity "error"
@@ -46,6 +47,8 @@ Notes:
 - `mapperFileCount` was added after the initial v1 schema. It distinguishes a
   workspace with no mapper XML from a clean one (both have `fileCount: 0`).
   Consumers should treat it as optional, since older analyzer jars omit it.
+- `sqlDialect` is absent when the database could not be decided, when the SQL
+  syntax check is off, and in older analyzer jars.
 - `suggestion` is present only when the analyzer is confident about a fix
   for a misspelled name: `range` then covers exactly that name, and replacing
   it with `suggestion` fixes the problem. The VS Code extension offers it as a

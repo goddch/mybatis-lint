@@ -111,7 +111,7 @@ public final class Main {
 
         PrintStream stdout = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         stdout.print(JsonWriter.write(result.getDiagnostics(), result.getMapperFileCount(), request.language(),
-                result.getCallGraph()));
+                result.getCallGraph(), result.getSqlDialect()));
         stdout.flush();
 
         System.exit(result.hasErrors() ? 1 : 0);
@@ -143,7 +143,7 @@ public final class Main {
                     try {
                         AnalyzerCli.Result result = request.run(caches);
                         body = JsonWriter.write(result.getDiagnostics(), result.getMapperFileCount(), request.language(),
-                                        result.getCallGraph())
+                                        result.getCallGraph(), result.getSqlDialect())
                                 .getBytes(StandardCharsets.UTF_8);
                     } catch (RuntimeException | OutOfMemoryError e) {
                         // 1 回の失敗でプロセスを終わらせない。拡張は長さ 0 の応答を失敗として扱う。
