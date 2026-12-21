@@ -151,6 +151,10 @@ tests.push([
     editor.selection = new vscode.Selection(position, position);
     const sql = await vscode.commands.executeCommand<string>('mybatisLint.showSqlPreview');
     assert.equal(sql, "SELECT USER_ID\nFROM users\nWHERE STATUS = '1' AND LEVEL = 10 AND KIND = ${@com.example.Codes@unknown}");
+    // Goes to the chat input or the clipboard, depending on whether the test instance has Copilot.
+    const text = await vscode.commands.executeCommand<string>('mybatisLint.sendSqlToChat');
+    assert.match(text, /com\.example\.ConstantMapper\.findActive/);
+    assert.ok(text.includes(sql), text);
   },
 ]);
 

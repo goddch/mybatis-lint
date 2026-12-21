@@ -15,6 +15,10 @@ export interface PreviewStrings {
   missingStatement: string;
   copy: string;
   copied: string;
+  sendToChat: string;
+  sendToChatTitle: string;
+  /** Shown when there is no chat to open and the text went to the clipboard instead. */
+  chatCopied: string;
   branches: string;
   parameters: string;
   writeAs: string;
@@ -60,6 +64,9 @@ const EN: PreviewStrings = {
   missingStatement: "Statement '{0}' is no longer in the file.",
   copy: 'Copy SQL',
   copied: 'Copied',
+  sendToChat: 'Send to Copilot Chat',
+  sendToChatTitle: 'Puts this SQL into the chat input, with the values typed below. It is not sent until you send it.',
+  chatCopied: 'MyBatis Lint: Copilot Chat is not available, so the text for the chat was copied to the clipboard.',
   branches: 'Branches',
   parameters: 'Parameters',
   writeAs: 'Write parameters as',
@@ -103,6 +110,9 @@ const JA: PreviewStrings = {
   missingStatement: "statement '{0}' がファイルにありません。",
   copy: 'SQL をコピー',
   copied: 'コピーしました',
+  sendToChat: 'Copilot Chat に渡す',
+  sendToChatTitle: 'この SQL を、下の欄に入力した値を入れてチャットの入力欄に入れます。自分で送信するまで送られません。',
+  chatCopied: 'MyBatis Lint: Copilot Chat を使えないので、チャットに渡す内容をクリップボードにコピーしました。',
   branches: '分岐',
   parameters: 'パラメータ',
   writeAs: 'パラメータの書き方',

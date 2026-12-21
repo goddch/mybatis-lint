@@ -6,6 +6,7 @@ import com.mybatislint.analyzer.model.Message;
 import com.mybatislint.analyzer.model.Range;
 import com.mybatislint.analyzer.model.RuleIds;
 import com.mybatislint.analyzer.model.Severity;
+import com.mybatislint.analyzer.sql.SqlDialect;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -60,6 +61,13 @@ class JsonWriterTest {
 
         assertTrue(JsonWriter.write(List.of(diagnostic), 1).contains("\"message\": \"missing\""));
         assertTrue(JsonWriter.write(List.of(diagnostic), 1, Language.JA).contains("\"message\": \"ありません\""));
+    }
+
+    @Test
+    void writesTheDatabaseOnlyWhenItIsKnown() {
+        String known = JsonWriter.write(List.of(), 0, Language.EN, null, SqlDialect.ORACLE);
+        assertTrue(known.contains("\"sqlDialect\": \"oracle\","), known);
+        assertFalse(JsonWriter.write(List.of(), 0).contains("sqlDialect"));
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.mybatislint.analyzer.javaindex.CallGraph;
 import com.mybatislint.analyzer.model.Diagnostic;
 import com.mybatislint.analyzer.model.Language;
 import com.mybatislint.analyzer.model.Severity;
+import com.mybatislint.analyzer.sql.SqlDialect;
 
 import java.util.List;
 
@@ -31,14 +32,15 @@ public final class JsonWriter {
      * @param language        the language of the {@code message} fields
      */
     public static String write(List<Diagnostic> diagnostics, int mapperFileCount, Language language) {
-        return write(diagnostics, mapperFileCount, language, null);
+        return write(diagnostics, mapperFileCount, language, null, null);
     }
 
     /**
      * @param callGraph {@code --call-graph} を指定したときの呼び出しグラフ。null なら出力しない
+     * @param sqlDialect ワークスペース全体の DB。決まらなければ null で、出力しない
      */
     public static String write(List<Diagnostic> diagnostics, int mapperFileCount, Language language,
-                               CallGraph callGraph) {
+                               CallGraph callGraph, SqlDialect sqlDialect) {
         long errorCount = diagnostics.stream().filter(d -> d.getSeverity() == Severity.ERROR).count();
         long warningCount = diagnostics.stream().filter(d -> d.getSeverity() == Severity.WARNING).count();
 
@@ -46,6 +48,9 @@ public final class JsonWriter {
         sb.append("{\n");
         sb.append("  \"schemaVersion\": 1,\n");
         sb.append("  \"summary\": {\n");
+        if (sqlDialect != null) {
+            sb.append("    \"sqlDialect\": \"").append(sqlDialect.id()).append("\",\n");
+        }
         sb.append("    \"mapperFileCount\": ").append(mapperFileCount).append(",\n");
         sb.append("    \"fileCount\": ").append(countDistinctFiles(diagnostics)).append(",\n");
         sb.append("    \"errorCount\": ").append(errorCount).append(",\n");

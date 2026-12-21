@@ -143,6 +143,8 @@ if the output shape grows significantly more complex, revisit this decision.
   from the XML text and the Java types `extension.ts` looks up.
 - `src/mapperXml.ts` — a small, forgiving XML reader (Node has no XML parser
   and the extension has no runtime dependencies), used by the SQL preview.
+- `src/chatPrompt.ts` — the text the SQL preview puts into the Copilot Chat
+  input (the SQL, statement, database and parameters without a value).
 - `src/javaConstants.ts` — reads the values of the Java constants used as
   `${@com.example.Const@NAME}` from source text, so the preview can fill them
   in. It returns a value only when it is certain (literals and `+`).

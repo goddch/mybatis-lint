@@ -29,6 +29,8 @@ export interface AnalyzerDiagnostic {
 }
 
 export interface AnalyzerSummary {
+  /** The project's database, such as `oracle`. Absent when it is not known. */
+  sqlDialect?: string;
   /** Files with a `<mapper>` root element that were analyzed. Absent in older analyzer jars. */
   mapperFileCount?: number;
   /** Distinct files that produced at least one diagnostic. */

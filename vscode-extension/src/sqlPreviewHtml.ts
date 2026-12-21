@@ -361,12 +361,14 @@ function draw() {
   const copied = element('span', { className: 'copied' });
   const copy = element('button', { textContent: T.copy });
   copy.addEventListener('click', () => { vscode.postMessage({ type: 'copy' }); copied.textContent = T.copied; setTimeout(() => { copied.textContent = ''; }, 1500); });
+  const chat = element('button', { className: 'secondary', textContent: T.sendToChat, title: T.sendToChatTitle });
+  chat.addEventListener('click', () => vscode.postMessage({ type: 'chat' }));
   const header = element('header', {}, [
     element('div', { className: 'heading' }, [
       element('div', { className: 'statement' }, [element('span', { className: 'tag', textContent: state.tag }), element('code', { textContent: state.id })]),
       element('div', { className: 'file', textContent: state.file, title: state.file }),
     ]),
-    copied, copy,
+    copied, chat, copy,
   ]);
   const main = element('main', {}, [
     element('section', {}, [highlighted(state.sql)]),
