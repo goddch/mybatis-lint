@@ -11,6 +11,7 @@
  * `?`, or with values the user typed in.
  */
 
+import { parseConstantReference } from './javaConstants';
 import { childElements } from './mapperXml';
 import { evaluateTest, valueFromSql } from './ognlLite';
 import type { OgnlValue } from './ognlLite';
@@ -55,6 +56,10 @@ export interface PreviewParameter {
   dollar: boolean;
   /** Only used in `test` conditions, not written into the SQL. */
   testOnly?: boolean;
+  /** The Java constant a `${@com.example.Const@NAME}` refers to, as written (`@com.example.Const@NAME`). */
+  constant?: string;
+  /** The constant's value, used until the user types another one. */
+  initial?: string;
 }
 
 export interface PreviewResult {
@@ -93,6 +98,8 @@ interface RenderContext {
   auto: boolean;
   /** Collection names of the statement's `<foreach>` and how many times each repeats. */
   collectionSizes: Map<string, number>;
+  /** Known values of Java constants, by the expression as written. */
+  constants: ReadonlyMap<string, string | undefined>;
 }
 
 export function previewStatement(
@@ -103,6 +110,7 @@ export function previewStatement(
   style: ParameterStyle = 'named',
   values: Record<string, string> = {},
   auto = false,
+  constants: ReadonlyMap<string, string | undefined> = new Map(),
 ): PreviewResult {
   const context: RenderContext = {
     namespace,
@@ -117,6 +125,7 @@ export function previewStatement(
     including: [],
     auto,
     collectionSizes: collectionSizes(statement, '', choices),
+    constants,
   };
   const raw = renderChildren(statement, '', 0, context);
   return { sql: tidy(raw), controls: context.controls, parameters: [...context.parameters.values()] };
@@ -363,12 +372,19 @@ function renderText(text: string, context: RenderContext): string {
     }
     const key = parameterKey(resolved.name);
     const dollar = sign === '$';
+    const constant = dollar && parseConstantReference(expression) ? expression : undefined;
+    const initial = constant === undefined ? undefined : context.constants.get(constant);
     if (!context.parameters.has(key) || context.parameters.get(key)?.testOnly) {
-      context.parameters.set(key, { key, dollar });
+      context.parameters.set(key, {
+        key,
+        dollar,
+        ...(constant !== undefined ? { constant } : {}),
+        ...(initial !== undefined ? { initial } : {}),
+      });
     }
     const value = context.values[key];
     if (dollar) {
-      return value !== undefined && value !== '' ? value : match;
+      return value !== undefined && value !== '' ? value : initial ?? match;
     }
     if (context.style === 'question') {
       return '?';

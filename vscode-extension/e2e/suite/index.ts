@@ -143,6 +143,18 @@ WHERE u.USER_NAME = :name
 ];
 
 tests.push([
+  'fills in Java constants in the SQL preview',
+  async () => {
+    const xml = await open('src/main/resources/com/example/ConstantMapper.xml');
+    const editor = await vscode.window.showTextDocument(xml);
+    const position = positionOf(xml, 'FROM users', 2);
+    editor.selection = new vscode.Selection(position, position);
+    const sql = await vscode.commands.executeCommand<string>('mybatisLint.showSqlPreview');
+    assert.equal(sql, "SELECT USER_ID\nFROM users\nWHERE STATUS = '1' AND LEVEL = 10 AND KIND = ${@com.example.Codes@unknown}");
+  },
+]);
+
+tests.push([
   'shows where a statement is called from, up to the API endpoint',
   async () => {
     // The callers come from the analyzer, so run a check first.

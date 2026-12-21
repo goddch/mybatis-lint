@@ -143,6 +143,9 @@ if the output shape grows significantly more complex, revisit this decision.
   from the XML text and the Java types `extension.ts` looks up.
 - `src/mapperXml.ts` — a small, forgiving XML reader (Node has no XML parser
   and the extension has no runtime dependencies), used by the SQL preview.
+- `src/javaConstants.ts` — reads the values of the Java constants used as
+  `${@com.example.Const@NAME}` from source text, so the preview can fill them
+  in. It returns a value only when it is certain (literals and `+`).
 - `src/sqlPreview.ts` — builds the plain SQL of a statement for chosen
   branches, following MyBatis's rules for `<where>`, `<set>`, `<trim>`,
   `<foreach>` and `<include>`. The analyzer's `DynamicSqlRenderer` follows the

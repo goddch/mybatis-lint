@@ -9,9 +9,10 @@ import type { CallTreeNode } from './callTree';
 import { CheckScheduler, isRelevantForCheck } from './checkScheduler';
 import { groupDiagnosticsByUri, PlainDiagnosticSeverity } from './diagnosticsMapper';
 import { insertColumnHints, lineEndHints } from './insertColumnHints';
+import { constantValue } from './javaConstants';
 import { parseJavaType } from './javaSource';
 import type { JavaType } from './javaSource';
-import { completionsAt, hoverAt } from './mapperAssist';
+import { completionsAt, hoverAt, typesFromSources } from './mapperAssist';
 import { childElements, parseXml } from './mapperXml';
 import type { XmlElement } from './mapperXml';
 import { previewStatement } from './sqlPreview';
@@ -318,17 +319,19 @@ function javaLookup(): JavaLookup {
 }
 
 async function readJavaTypes(simpleName: string): Promise<JavaType[]> {
-  const types: JavaType[] = [];
+  return typesFromSources(await readJavaSources(simpleName));
+}
+
+/** The texts of the files named `<simpleName>.java`. */
+async function readJavaSources(simpleName: string): Promise<string[]> {
+  const texts: string[] = [];
   for (const file of await vscode.workspace.findFiles(`**/${simpleName}.java`, NAVIGATION_EXCLUDE, 20)) {
     // Open documents may have unsaved edits; read those from the editor, the rest from disk.
     const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === file.toString());
     const text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(file)).toString('utf8');
-    const type = parseJavaType(text);
-    if (type) {
-      types.push(type);
-    }
+    texts.push(text);
   }
-  return types;
+  return texts;
 }
 
 /** Mapper XML files in the workspace with their text; open documents are read from the editor. */
@@ -561,6 +564,10 @@ class SqlPreview implements vscode.Disposable {
   private current: { document: vscode.TextDocument; id: string } | undefined;
   /** Other mapper files, for <include> across files; refreshed when the panel opens and on save. */
   private mappers: XmlElement[] = [];
+  /** Values of the Java constants seen so far, by expression; undefined when the value could not be read. */
+  private readonly constants = new Map<string, string | undefined>();
+  /** Finishes when the constants of the statement shown have been read. */
+  private constantsRead: Promise<void> = Promise.resolve();
   private lastSql = '';
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -596,6 +603,8 @@ class SqlPreview implements vscode.Disposable {
           if (document.fileName.endsWith('.xml')) {
             await this.loadMappers();
             this.render();
+          } else if (document.fileName.endsWith('.java') && this.constants.size > 0) {
+            this.readConstants([...this.constants.keys()]);
           }
         }),
       );
@@ -605,6 +614,7 @@ class SqlPreview implements vscode.Disposable {
     if (editor) {
       this.follow(editor);
     }
+    await this.constantsRead;
     return this.lastSql;
   }
 
@@ -629,6 +639,8 @@ class SqlPreview implements vscode.Disposable {
   private close(): void {
     this.panel = undefined;
     this.current = undefined;
+    // Java files may change while the panel is closed.
+    this.constants.clear();
     clearTimeout(this.timer);
     this.disposables.splice(0).forEach((disposable) => disposable.dispose());
   }
@@ -637,6 +649,19 @@ class SqlPreview implements vscode.Disposable {
     this.mappers = (await workspaceXmlFiles())
       .map((file) => parseXml(file.text))
       .filter((root): root is XmlElement => root?.name === 'mapper');
+  }
+
+  /** Reads the constants from the Java sources, then shows the statement again with their values. */
+  private readConstants(expressions: string[]): void {
+    this.constantsRead = Promise.all(
+      // A file that cannot be read leaves the constant unknown; the rest of the preview still works.
+      expressions.map(async (expression) => [expression, await constantValue(expression, readJavaSources).catch(() => undefined)] as const),
+    ).then((values) => {
+      if (this.panel) {
+        values.forEach(([expression, value]) => this.constants.set(expression, value));
+        this.render();
+      }
+    });
   }
 
   /** Shows the statement under the cursor; outside statements, the last one stays. */
@@ -693,7 +718,12 @@ class SqlPreview implements vscode.Disposable {
         .flatMap(childElements)
         .find((element) => element.name === 'sql' && element.attributes.get('id') === fragmentId);
     const state = this.state();
-    const result = previewStatement(statement, namespace, fragments, state.choices, state.style, state.values, state.auto);
+    const result = previewStatement(statement, namespace, fragments, state.choices, state.style, state.values, state.auto, this.constants);
+    const unread = result.parameters.flatMap((parameter) =>
+      parameter.constant !== undefined && !this.constants.has(parameter.constant) ? [parameter.constant] : []);
+    if (unread.length > 0) {
+      this.readConstants(unread);
+    }
     this.lastSql = result.sql;
     this.panel.title = `${this.strings().panelTitle}: ${id}`;
     void this.panel.webview.postMessage({

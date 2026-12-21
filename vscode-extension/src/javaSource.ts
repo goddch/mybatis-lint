@@ -232,7 +232,8 @@ export function qualifyTypeName(type: string, context: JavaType): string | undef
 
 /** Blanks out comments and the contents of string and character literals, keeping every offset. */
 export function maskJava(text: string): string {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (match) => {
+  // Text blocks (`"""`) come before strings, or their quotes would be read as empty strings.
+  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"{3}(?:\\[\s\S]|[^\\])*?"{3}|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, (match) => {
     if (match.startsWith('"') || match.startsWith("'")) {
       return match[0] + ' '.repeat(match.length - 2) + match[0];
     }
@@ -268,7 +269,7 @@ function closingParen(code: string, open: number): number {
 }
 
 /** Splits on commas outside parentheses and angle brackets. */
-function splitTopLevel(code: string, from: number, to: number): Array<[number, number]> {
+export function splitTopLevel(code: string, from: number, to: number): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   let depth = 0;
   let start = from;
