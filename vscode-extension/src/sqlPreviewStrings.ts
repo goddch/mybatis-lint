@@ -43,6 +43,9 @@ export interface PreviewStrings {
   constant: string;
   /** Added to the constant's tooltip when its value could not be read from the Java source. */
   constantUnknown: string;
+  reset: string;
+  /** `{0}` is the constant's value. */
+  resetTitle: string;
   valuePlaceholder: string;
   dollarPlaceholder: string;
   noInputs: string;
@@ -84,6 +87,8 @@ const EN: PreviewStrings = {
   insertedAsIsTitle: '${...} puts the value into the SQL as it is',
   constant: 'Java constant',
   constantUnknown: 'Its value could not be read from the Java source, so type it here.',
+  reset: 'Reset',
+  resetTitle: "Go back to the constant's value: {0}",
   valuePlaceholder: "'abc'   123   NULL   true",
   dollarPlaceholder: 'e.g. o.ID DESC',
   noInputs: 'Choose Values, or Pick branches from values, to type values.',
@@ -125,6 +130,8 @@ const JA: PreviewStrings = {
   insertedAsIsTitle: '${...} は値を SQL にそのまま埋め込みます',
   constant: 'Java の定数',
   constantUnknown: 'Java のソースから値を読み取れなかったので、入力してください。',
+  reset: '初期値に戻す',
+  resetTitle: '定数の値に戻します: {0}',
   valuePlaceholder: "例: 'abc'   123   NULL   true",
   dollarPlaceholder: '例: o.ID DESC',
   noInputs: '値を入力するには、「入力した値」を選ぶか、「入力した値から分岐を選ぶ」をオンにしてください。',

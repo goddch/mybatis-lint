@@ -58,7 +58,7 @@ export interface PreviewParameter {
   testOnly?: boolean;
   /** The Java constant a `${@com.example.Const@NAME}` refers to, as written (`@com.example.Const@NAME`). */
   constant?: string;
-  /** The constant's value, used until the user types another one. */
+  /** The constant's value, used until the user changes the input. */
   initial?: string;
 }
 
@@ -384,7 +384,11 @@ function renderText(text: string, context: RenderContext): string {
     }
     const value = context.values[key];
     if (dollar) {
-      return value !== undefined && value !== '' ? value : initial ?? match;
+      if (value) {
+        return value;
+      }
+      // A cleared input is unresolved, like any other `${...}`; only an untouched one uses the constant.
+      return value === undefined || value === initial ? initial ?? match : match;
     }
     if (context.style === 'question') {
       return '?';
