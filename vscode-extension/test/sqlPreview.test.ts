@@ -120,6 +120,24 @@ test('writes parameters as ?, or as the values typed in', () => {
   );
 });
 
+test('starts ${@Class@CONSTANT} with the constant, until another value is typed', () => {
+  const element = parseXml("<select id=\"x\">SELECT * FROM t WHERE a = '${@a.Const@ACTIVE}' AND b = ${@a.Const@OTHER} AND c = ${sort}</select>")!;
+  const constants = new Map([['@a.Const@ACTIVE', '1'], ['@a.Const@OTHER', undefined]]);
+  const render = (values: Record<string, string>) =>
+    previewStatement(element, 'a.M', fragments, {}, 'named', values, false, constants);
+
+  const initial = render({});
+  assert.equal(initial.sql, "SELECT * FROM t WHERE a = '1' AND b = ${@a.Const@OTHER} AND c = ${sort}");
+  assert.deepEqual(initial.parameters, [
+    { key: 'a_Const_ACTIVE', dollar: true, constant: '@a.Const@ACTIVE', initial: '1' },
+    { key: 'a_Const_OTHER', dollar: true, constant: '@a.Const@OTHER' },
+    { key: 'sort', dollar: true },
+  ]);
+  assert.match(render({ a_Const_ACTIVE: '9' }).sql, /a = '9'/);
+  // Clearing the input goes back to the constant.
+  assert.match(render({ a_Const_ACTIVE: '' }).sql, /a = '1'/);
+});
+
 test('keeps string literals as written when tidying spaces', () => {
   const result = previewStatement(parseXml("<select id=\"x\">SELECT 'a   b'   FROM dual</select>")!, 'a.UserMapper', fragments);
   assert.equal(result.sql, "SELECT 'a   b' FROM dual");

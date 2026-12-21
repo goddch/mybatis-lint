@@ -315,13 +315,17 @@ function parameters() {
       element('div', { className: 'hint', textContent: T.pickFromValuesHint })])]),
   ]);
   const rows = state.parameters.filter(showsInput).map((parameter) => {
-    const input = element('input', { type: 'text', value: state.values[parameter.key] || '',
-      placeholder: parameter.dollar ? T.dollarPlaceholder : T.valuePlaceholder });
+    // A Java constant starts with its value; clearing the input goes back to it, shown as the placeholder.
+    const input = element('input', { type: 'text', value: state.values[parameter.key] ?? parameter.initial ?? '',
+      placeholder: parameter.initial || (parameter.dollar ? T.dollarPlaceholder : T.valuePlaceholder) });
     input.dataset.focusKey = 'parameter:' + parameter.key;
     input.addEventListener('input', () => { state.values[parameter.key] = input.value; send(); });
-    const badge = parameter.dollar ? [T.insertedAsIs, T.insertedAsIsTitle] : parameter.testOnly ? [T.testOnly, T.testOnlyTitle] : undefined;
+    const badge = parameter.constant ? [T.constant, parameter.constant + (parameter.initial === undefined ? '\n' + T.constantUnknown : '')]
+      : parameter.dollar ? [T.insertedAsIs, T.insertedAsIsTitle] : parameter.testOnly ? [T.testOnly, T.testOnlyTitle] : undefined;
     return element('tr', {}, [
-      element('td', { className: 'name' }, [(parameter.dollar ? '$' : ':') + parameter.key,
+      // Package names are long, so a constant shows only its class; the tooltip has the full name.
+      element('td', { className: 'name', title: parameter.constant || '' }, [
+        parameter.constant ? parameter.constant.replace(/^@(?:.*\.)?/, '') : (parameter.dollar ? '$' : ':') + parameter.key,
         badge ? element('span', { className: 'badge', textContent: badge[0], title: badge[1] }) : undefined]),
       element('td', {}, [input]),
     ]);

@@ -61,6 +61,8 @@ plain SQL of the statement under the cursor, the way MyBatis assembles it:
 many times `<foreach>` repeats in the panel. Parameters can be written as
 `:name` (DBeaver and similar clients ask for the values when you run it), as
 `?`, or with values typed into the panel; **Copy SQL** copies the result.
+Java constants (`${@com.example.Const@ACTIVE}`) start with the value read from the
+Java source, and can be changed in the panel.
 With **Pick branches from values** on, the `test` conditions are evaluated
 with the typed values (following OGNL, so `type == 'A'` never matches the
 String "A", as in MyBatis); branches that cannot be decided keep your choice.
