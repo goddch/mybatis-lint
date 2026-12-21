@@ -51,20 +51,27 @@ body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size
   margin: 0; padding: 0 0 24px; }
 .empty { color: var(--muted); padding: 16px; }
 
-/* Header: what is shown, and the copy button. */
-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+/* Header: what is shown, and the buttons. The buttons move below the heading when there is no room beside it. */
+header { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px;
   background: var(--vscode-editor-background); border-bottom: 1px solid var(--border); }
-.heading { flex: 1; min-width: 0; }
+.heading { flex: 1 1 200px; min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; max-width: 100%; }
 .statement { display: flex; align-items: center; gap: 8px; font-size: 1.15em; font-weight: 600; }
-.statement code { font-family: var(--mono); }
+.statement code { font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; }
 .file { color: var(--muted); font-size: 0.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .tag { font-family: var(--mono); font-size: 0.75em; font-weight: normal; padding: 1px 6px; border-radius: 3px;
   background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); }
-button { font: inherit; border: none; border-radius: 3px; padding: 5px 12px; cursor: pointer;
+button { font: inherit; border: 1px solid var(--vscode-button-border, transparent); border-radius: 3px; padding: 4px 12px; cursor: pointer;
   background: var(--vscode-button-background); color: var(--vscode-button-foreground); white-space: nowrap; }
 button:hover { background: var(--vscode-button-hoverBackground); }
-button.secondary { background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
-  color: var(--vscode-button-secondaryForeground, inherit); }
+/* Some themes, such as VS Code's default ones, make secondary buttons transparent with a very faint border,
+   which does not look like a button here. These colors are visible on any background. */
+button.secondary { background: rgba(128, 128, 128, 0.18); color: var(--vscode-foreground); border-color: rgba(128, 128, 128, 0.55); }
+button.secondary:hover { background: rgba(128, 128, 128, 0.32); }
+/* A main action beside the blue one: the same blue, as an outline. */
+button.outline { background: rgba(128, 128, 128, 0.1); color: var(--vscode-foreground);
+  border-color: var(--vscode-button-background, var(--vscode-contrastBorder, var(--accent))); }
+button.outline:hover { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 button:focus-visible, input:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 main { padding: 0 16px; }
@@ -129,10 +136,10 @@ pre.sql { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border
 
 /* A stepper for <foreach>. */
 .stepper { display: inline-flex; align-items: center; margin-left: 10px; vertical-align: middle; }
-.stepper button { padding: 0 9px; height: 22px; border-radius: 0; }
+.stepper button { padding: 0 9px; height: 24px; border-radius: 0; }
 .stepper button:first-child { border-radius: 3px 0 0 3px; }
 .stepper button:last-child { border-radius: 0 3px 3px 0; }
-.stepper output { min-width: 2.4em; height: 22px; line-height: 22px; text-align: center; font-family: var(--mono);
+.stepper output { min-width: 2.4em; height: 24px; line-height: 24px; text-align: center; font-family: var(--mono);
   background: var(--vscode-input-background); }
 .times { color: var(--muted); margin-left: 6px; }
 
@@ -141,7 +148,7 @@ pre.sql { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border
 .setting { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .setting .label { color: var(--muted); }
 .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
-.segmented button { border-radius: 0; background: transparent; color: var(--vscode-foreground); padding: 3px 12px; }
+.segmented button { border: none; border-radius: 0; background: transparent; color: var(--vscode-foreground); padding: 3px 12px; }
 .segmented button + button { border-left: 1px solid var(--border); }
 .segmented button:hover { background: var(--vscode-list-hoverBackground); }
 .segmented button.selected { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
@@ -151,7 +158,9 @@ pre.sql { margin: 0; padding: 12px 14px; border: 1px solid var(--border); border
 table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 4px; }
 td { padding: 6px 8px; border-top: 1px solid var(--border); vertical-align: middle; }
 tr:first-child td { border-top: none; }
-td.name { width: 1%; white-space: nowrap; font-family: var(--mono); }
+td.name { width: 1%; font-family: var(--mono); }
+/* As wide as the name needs, but a long name wraps instead of squeezing the input. */
+td.name .key { display: block; width: max-content; max-width: 40vw; overflow-wrap: anywhere; }
 .badge { display: block; width: fit-content; margin-top: 2px; font-family: var(--vscode-font-family); font-size: 0.75em;
   padding: 0 5px; border-radius: 3px; color: var(--muted); border: 1px solid var(--border); }
 .value { display: flex; gap: 6px; }
@@ -160,7 +169,36 @@ td.name { width: 1%; white-space: nowrap; font-family: var(--mono); }
 input[type=text] { flex: 1; min-width: 0; width: 100%; padding: 3px 6px; border-radius: 2px; font-family: var(--mono);
   background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--border)); }
 .note { color: var(--muted); font-size: 0.85em; margin-top: 18px; line-height: 1.5; }
-.copied { color: var(--muted); font-size: 0.9em; }
+
+/* Narrow panels. The webview is as wide as the panel, so media queries follow it. */
+@media (max-width: 480px) {
+  /* The buttons share a row of their own under the heading. */
+  .actions { flex: 1 1 100%; }
+  .actions button { flex: 1 1 auto; }
+  /* Names go above their inputs. */
+  tbody, tr, td, td.name { display: block; width: auto; }
+  td { padding: 0 8px 8px; border-top: none; }
+  td.name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 8px 8px 4px; }
+  td.name .key { width: auto; max-width: 100%; }
+  td.name .badge { margin-top: 0; }
+  tr + tr { border-top: 1px solid var(--border); }
+  .branch { gap: 8px; }
+  .kind { width: auto; }
+}
+@media (max-width: 320px) {
+  header { padding: 8px 10px; }
+  main { padding: 0 10px; }
+  pre.sql { padding: 8px 10px; }
+  button { white-space: normal; padding: 4px 8px; }
+  .segmented { display: flex; width: 100%; }
+  .segmented button { flex: 1 1 auto; padding: 3px 6px; }
+  /* The tag goes above its condition, so the text gets the full width. */
+  .branch { flex-wrap: wrap; gap: 2px 8px; padding: 8px; }
+  .branch .guide { display: none; }
+  .kind { flex: 1 1 100%; padding-top: 0; }
+  .value { flex-wrap: wrap; }
+  .value input[type=text] { flex: 1 1 100%; }
+}
 `;
 
 const SCRIPT = String.raw`
@@ -347,7 +385,8 @@ function parameters() {
     return element('tr', {}, [
       // Package names are long, so a constant shows only its class; the tooltip has the full name.
       element('td', { className: 'name', title: parameter.constant || '' }, [
-        parameter.constant ? parameter.constant.replace(/^@(?:.*\.)?/, '') : (parameter.dollar ? '$' : ':') + parameter.key,
+        element('span', { className: 'key', textContent: parameter.constant ? parameter.constant.replace(/^@(?:.*\.)?/, '')
+          : (parameter.dollar ? '$' : ':') + parameter.key }),
         badge ? element('span', { className: 'badge', textContent: badge[0], title: badge[1] }) : undefined]),
       element('td', {}, [element('div', { className: 'value' }, [input, reset])]),
     ]);
@@ -358,17 +397,22 @@ function parameters() {
 }
 
 function draw() {
-  const copied = element('span', { className: 'copied' });
   const copy = element('button', { textContent: T.copy });
-  copy.addEventListener('click', () => { vscode.postMessage({ type: 'copy' }); copied.textContent = T.copied; setTimeout(() => { copied.textContent = ''; }, 1500); });
-  const chat = element('button', { className: 'secondary', textContent: T.sendToChat, title: T.sendToChatTitle });
+  copy.addEventListener('click', () => {
+    vscode.postMessage({ type: 'copy' });
+    // The button itself says so, at its own width, so nothing in the header moves.
+    copy.style.minWidth = copy.offsetWidth + 'px';
+    copy.textContent = T.copied;
+    setTimeout(() => { copy.textContent = T.copy; }, 1500);
+  });
+  const chat = element('button', { className: 'outline', textContent: T.sendToChat, title: T.sendToChatTitle });
   chat.addEventListener('click', () => vscode.postMessage({ type: 'chat' }));
   const header = element('header', {}, [
     element('div', { className: 'heading' }, [
       element('div', { className: 'statement' }, [element('span', { className: 'tag', textContent: state.tag }), element('code', { textContent: state.id })]),
       element('div', { className: 'file', textContent: state.file, title: state.file }),
     ]),
-    copied, chat, copy,
+    element('div', { className: 'actions' }, [chat, copy]),
   ]);
   const main = element('main', {}, [
     element('section', {}, [highlighted(state.sql)]),
