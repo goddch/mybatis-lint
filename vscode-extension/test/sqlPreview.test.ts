@@ -140,6 +140,16 @@ test('starts ${@Class@CONSTANT} with the constant, until another value is typed'
   assert.match(empty.sql, /a = ''/);
 });
 
+test('writes a space between nodes, and nothing for an empty <foreach>', () => {
+  const build = (body: string, choices = {}) =>
+    previewStatement(parseXml(`<select id="x">${body}</select>`)!, 'a', fragments, choices).sql;
+  assert.equal(build('SELECT 1 FROM t WHERE a = b<if test="x">AND c = 1</if>'), 'SELECT 1 FROM t WHERE a = b AND c = 1');
+  assert.equal(build('SELECT (<if test="x">a</if>)<if test="y">, b</if> FROM t'), 'SELECT (a), b FROM t');
+  const foreach = 'DELETE FROM t WHERE id IN <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>';
+  assert.equal(build(foreach), 'DELETE FROM t WHERE id IN (:ids_0, :ids_1)');
+  assert.equal(build(foreach, { foreachCounts: { 1: 0 } }), 'DELETE FROM t WHERE id IN');
+});
+
 test('keeps string literals as written when tidying spaces', () => {
   const result = previewStatement(parseXml("<select id=\"x\">SELECT 'a   b'   FROM dual</select>")!, 'a.UserMapper', fragments);
   assert.equal(result.sql, "SELECT 'a   b' FROM dual");
@@ -190,7 +200,7 @@ test('keeps the manual choice where a test cannot be decided, and offers test-on
   // Nothing typed: name, status and deleted are unknown; ids uses the <foreach> count (2).
   assert.deepEqual(ifs.map((control) => control.decided), [undefined, undefined, true, undefined]);
   assert.doesNotMatch(result.sql, /NAME = /);
-  assert.match(result.sql, /ID IN \(:ids_0,:ids_1\)/);
+  assert.match(result.sql, /ID IN \(:ids_0, :ids_1\)/);
   assert.equal(result.controls.find((control) => control.kind === 'choose')?.decidedIndex, undefined);
   assert.deepEqual(
     result.parameters.filter((parameter) => parameter.testOnly).map((parameter) => parameter.key),
@@ -222,7 +232,7 @@ test('builds the same SQL as the analyzer SQL syntax check (shared fixture)', ()
       .find((child) => child.name === 'sql' && child.attributes.get('id') === id);
 
   const statements = childElements(cases).filter((child) => child.name !== 'sql');
-  assert.equal(statements.length, 4);
+  assert.equal(statements.length, 5);
   for (const statement of statements) {
     const id = statement.attributes.get('id') ?? '';
     const { sql } = previewStatement(statement, 'example.RenderCasesMapper', fragments, {}, 'question');

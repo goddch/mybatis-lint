@@ -43,4 +43,9 @@
       <if test="name != null">OR NAME LIKE #{pattern}</if>
     </trim>
   </delete>
+
+  <!-- タグの前後に空白がない書き方。MyBatis はノードの間に空白を入れる。末尾の AND は suffixOverrides で消える -->
+  <select id="withoutSpaces" resultType="map">
+    SELECT <include refid="columns"/> FROM USERS u<where><if test="a">u.NAME = #{name}</if><if test="b">AND u.ID IN<foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach></if><trim prefix="AND" suffixOverrides="AND |OR ">u.AGE = 1<if test="c"> AND</if></trim></where><if test="d">ORDER BY u.ID</if>
+  </select>
 </mapper>
