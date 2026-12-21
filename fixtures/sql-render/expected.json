@@ -3,5 +3,6 @@
   "search": "SELECT u.ID, u.NAME, u.CREATED_BY, u.CREATED_AT FROM USERS u WHERE u.NAME LIKE '%' || ? || '%' AND u.STATUS = ? AND u.TYPE = 'A' AND u.ID IN (?, ?)",
   "update": "UPDATE USERS SET NAME = ?, MAIL = ? WHERE ID = ? AND AGE < 100",
   "insertAll": "INSERT INTO USERS (ID, NAME) SELECT ?, ? FROM DUAL UNION ALL SELECT ?, ? FROM DUAL",
-  "deleteTrimmed": "DELETE FROM USERS WHERE ID = ? OR NAME LIKE ?"
+  "deleteTrimmed": "DELETE FROM USERS WHERE ID = ? OR NAME LIKE ?",
+  "withoutSpaces": "SELECT u.ID, u.NAME FROM USERS u WHERE u.NAME = ? AND u.ID IN (?, ?) AND u.AGE = 1 ORDER BY u.ID"
 }

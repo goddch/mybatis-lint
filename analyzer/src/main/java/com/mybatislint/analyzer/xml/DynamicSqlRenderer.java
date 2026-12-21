@@ -86,7 +86,9 @@ final class DynamicSqlRenderer {
 
     private void renderChildren(Element element, Context context, Output out) {
         for (Node child : element.children()) {
-            renderNode(child, context, out);
+            Output node = new Output();
+            renderNode(child, context, node);
+            out.join(node);
         }
     }
 
@@ -129,18 +131,21 @@ final class DynamicSqlRenderer {
     }
 
     private void renderForeach(Element element, Context context, Output out) {
+        // MyBatis と同じく、要素が 0 個なら open と close も書かれない。
+        if (context.variant.foreachCount() == 0) {
+            return;
+        }
         int at = element.start();
-        out.append(" ", at);
-        out.append(element.attribute("open"), at);
+        out.join(Output.of(element.attribute("open"), at));
         for (int i = 0; i < context.variant.foreachCount(); i++) {
             if (i > 0) {
-                out.append(element.attribute("separator"), at);
+                out.join(Output.of(element.attribute("separator"), at));
             }
-            renderChildren(element, context, out);
+            Output item = new Output();
+            renderChildren(element, context, item);
+            out.join(item);
         }
-        // MyBatis と同じく、要素が 0 個でも open と close は書かれる。
-        out.append(element.attribute("close"), at);
-        out.append(" ", at);
+        out.join(Output.of(element.attribute("close"), at));
     }
 
     private void renderInclude(Element element, Context context, Output out) {
@@ -166,7 +171,6 @@ final class DynamicSqlRenderer {
         }
         List<String> including = new ArrayList<>(context.including);
         including.add(qualified);
-        // プレビューと同じく、前後に空白は足さない(MyBatis も足さない)。
         renderChildren(fragment, new Context(namespace, context.variant, properties, including, context.state), out);
     }
 
@@ -220,7 +224,6 @@ final class DynamicSqlRenderer {
         content.strip();
         int at = element.start();
         if (content.length() == 0) {
-            out.append(" ", at);
             return;
         }
         String upper = content.toString().toUpperCase(Locale.ROOT);
@@ -231,13 +234,14 @@ final class DynamicSqlRenderer {
             }
         }
         String afterPrefix = content.toString().toUpperCase(Locale.ROOT);
-        for (String override : suffixOverrides) {
+        for (String suffixOverride : suffixOverrides) {
+            // 中身の末尾の空白は除いてあるので、"AND " のような指定も空白なしで比べる(MyBatis も同じ)。
+            String override = suffixOverride.trim();
             if (afterPrefix.endsWith(override.toUpperCase(Locale.ROOT))) {
                 content.removeLast(override.length());
                 break;
             }
         }
-        out.append(" ", at);
         if (!prefix.isEmpty()) {
             out.append(prefix + " ", at);
         }
@@ -245,7 +249,6 @@ final class DynamicSqlRenderer {
         if (!suffix.isEmpty()) {
             out.append(" " + suffix, at);
         }
-        out.append(" ", at);
     }
 
     private static List<String> overrides(String attribute) {
@@ -304,6 +307,33 @@ final class DynamicSqlRenderer {
             for (int i = 0; i < other.sql.length(); i++) {
                 append(other.sql.charAt(i), other.offsets[i]);
             }
+        }
+
+        static Output of(String text, int xmlOffset) {
+            Output output = new Output();
+            output.append(text, xmlOffset);
+            return output;
+        }
+
+        /**
+         * 隣のノードの SQL をつなげる。MyBatis はノードの間に空白を入れるので、{@code = 1<if>AND} は
+         * {@code = 1 AND} になる。{@code <where>} などの中だけは 3.5.19 までのバージョンでは入らないが、
+         * どのバージョンで動くかはわからないので、いつも入れて誤検知を避ける。{@code ( 1 , 2 )} のような
+         * 意味の変わらない空白は、プレビュー({@code joinSql})に合わせて入れない。
+         */
+        void join(Output next) {
+            if (length() > 0 && next.length() > 0) {
+                char last = sql.charAt(sql.length() - 1);
+                char first = next.sql.charAt(0);
+                if (!isPreviewSpace(last) && last != '(' && !isPreviewSpace(first) && first != ',' && first != ')') {
+                    append(' ', next.offsets[0]);
+                }
+            }
+            append(next);
+        }
+
+        private static boolean isPreviewSpace(char c) {
+            return Character.isWhitespace(c) || Character.isSpaceChar(c);
         }
 
         int length() {

@@ -42,7 +42,7 @@ class DynamicSqlRendererTest {
         DynamicSqlRenderer renderer = new DynamicSqlRenderer((ns, id) -> fragments.get(ns + "." + id));
 
         Map<String, String> expected = readExpected(dir.resolve("expected.json"));
-        assertEquals(4, expected.size());
+        assertEquals(5, expected.size());
         for (Element statement : cases.childElements()) {
             if (statement.name().equals("sql")) {
                 continue;

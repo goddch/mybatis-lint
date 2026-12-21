@@ -132,7 +132,18 @@ export function previewStatement(
 }
 
 function renderChildren(element: XmlElement, keyPrefix: string, depth: number, context: RenderContext): string {
-  return element.children.map((child, index) => renderNode(child, `${keyPrefix}${index}`, depth, context)).join('');
+  return element.children.map((child, index) => renderNode(child, `${keyPrefix}${index}`, depth, context)).reduce(joinSql, '');
+}
+
+/**
+ * Puts the SQL of two neighbouring nodes together. MyBatis writes a space between nodes, so
+ * `= 1<if test="...">AND` becomes `= 1 AND`. (Inside `<where>` / `<set>` / `<trim>`, versions up to
+ * 3.5.19 do not; the space is always written here, since the version is not known.) Spaces that
+ * change nothing, as in `( 1 , 2 )`, are left out to keep the SQL readable.
+ */
+function joinSql(left: string, right: string): string {
+  const separated = left === '' || right === '' || /[\s(]$/.test(left) || /^[\s,)]/.test(right);
+  return separated ? left + right : `${left} ${right}`;
 }
 
 function renderNode(node: XmlNode, key: string, depth: number, context: RenderContext): string {
@@ -311,9 +322,13 @@ function renderForeach(node: XmlElement, key: string, depth: number, context: Re
     items.push(renderChildren(node, `${key}.`, depth + 1, context));
     context.foreach.pop();
   }
-  // Like MyBatis, open and close are written even when the collection is empty.
-  const body = items.join(node.attributes.get('separator') ?? '');
-  return ` ${node.attributes.get('open') ?? ''}${body}${node.attributes.get('close') ?? ''} `;
+  // Like MyBatis, nothing is written for an empty collection, not even open and close.
+  if (items.length === 0) {
+    return '';
+  }
+  const separator = node.attributes.get('separator') ?? '';
+  const parts = items.flatMap((item, iteration) => (iteration === 0 ? [item] : [separator, item]));
+  return [node.attributes.get('open') ?? '', ...parts, node.attributes.get('close') ?? ''].reduce(joinSql, '');
 }
 
 function renderInclude(node: XmlElement, key: string, depth: number, context: RenderContext): string {
@@ -343,18 +358,19 @@ function substituteProperties(text: string, properties: Record<string, string>):
 function trim(content: string, prefix: string, prefixOverrides: string[], suffix: string, suffixOverrides: string[]): string {
   let trimmed = content.trim();
   if (trimmed.length === 0) {
-    return ' ';
+    return '';
   }
   const upper = trimmed.toUpperCase();
   const leading = prefixOverrides.find((override) => upper.startsWith(override.toUpperCase()));
   if (leading) {
     trimmed = trimmed.slice(leading.length);
   }
-  const trailing = suffixOverrides.find((override) => trimmed.toUpperCase().endsWith(override.toUpperCase()));
+  // The content has no space at its end, so `AND ` has to match `AND` here, as it does in MyBatis.
+  const trailing = suffixOverrides.map((override) => override.trim()).find((override) => trimmed.toUpperCase().endsWith(override.toUpperCase()));
   if (trailing) {
     trimmed = trimmed.slice(0, trimmed.length - trailing.length);
   }
-  return ` ${prefix ? `${prefix} ` : ''}${trimmed}${suffix ? ` ${suffix}` : ''} `;
+  return `${prefix ? `${prefix} ` : ''}${trimmed}${suffix ? ` ${suffix}` : ''}`;
 }
 
 function overrides(attribute: string): string[] {
