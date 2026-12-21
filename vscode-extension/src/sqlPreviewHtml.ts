@@ -154,7 +154,10 @@ tr:first-child td { border-top: none; }
 td.name { width: 1%; white-space: nowrap; font-family: var(--mono); }
 .badge { display: block; width: fit-content; margin-top: 2px; font-family: var(--vscode-font-family); font-size: 0.75em;
   padding: 0 5px; border-radius: 3px; color: var(--muted); border: 1px solid var(--border); }
-input[type=text] { width: 100%; padding: 3px 6px; border-radius: 2px; font-family: var(--mono);
+.value { display: flex; gap: 6px; }
+.value button { padding: 2px 8px; }
+.value button:disabled { opacity: 0.45; cursor: default; }
+input[type=text] { flex: 1; min-width: 0; width: 100%; padding: 3px 6px; border-radius: 2px; font-family: var(--mono);
   background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--border)); }
 .note { color: var(--muted); font-size: 0.85em; margin-top: 18px; line-height: 1.5; }
 .copied { color: var(--muted); font-size: 0.9em; }
@@ -315,11 +318,30 @@ function parameters() {
       element('div', { className: 'hint', textContent: T.pickFromValuesHint })])]),
   ]);
   const rows = state.parameters.filter(showsInput).map((parameter) => {
-    // A Java constant starts with its value; clearing the input goes back to it, shown as the placeholder.
+    // A Java constant starts with its value, and has a button that goes back to it.
     const input = element('input', { type: 'text', value: state.values[parameter.key] ?? parameter.initial ?? '',
-      placeholder: parameter.initial || (parameter.dollar ? T.dollarPlaceholder : T.valuePlaceholder) });
+      placeholder: parameter.dollar ? T.dollarPlaceholder : T.valuePlaceholder });
     input.dataset.focusKey = 'parameter:' + parameter.key;
-    input.addEventListener('input', () => { state.values[parameter.key] = input.value; send(); });
+    let reset;
+    if (parameter.initial !== undefined) {
+      reset = element('button', { className: 'secondary', textContent: T.reset, title: T.resetTitle.replace('{0}', () => parameter.initial),
+        disabled: input.value === parameter.initial });
+      reset.addEventListener('click', () => {
+        delete state.values[parameter.key];
+        input.value = parameter.initial;
+        reset.disabled = true;
+        input.focus();
+        send();
+      });
+    }
+    input.addEventListener('input', () => {
+      state.values[parameter.key] = input.value;
+      // Typing does not redraw the table, so the button is updated here.
+      if (reset) {
+        reset.disabled = input.value === parameter.initial;
+      }
+      send();
+    });
     const badge = parameter.constant ? [T.constant, parameter.constant + (parameter.initial === undefined ? '\n' + T.constantUnknown : '')]
       : parameter.dollar ? [T.insertedAsIs, T.insertedAsIsTitle] : parameter.testOnly ? [T.testOnly, T.testOnlyTitle] : undefined;
     return element('tr', {}, [
@@ -327,7 +349,7 @@ function parameters() {
       element('td', { className: 'name', title: parameter.constant || '' }, [
         parameter.constant ? parameter.constant.replace(/^@(?:.*\.)?/, '') : (parameter.dollar ? '$' : ':') + parameter.key,
         badge ? element('span', { className: 'badge', textContent: badge[0], title: badge[1] }) : undefined]),
-      element('td', {}, [input]),
+      element('td', {}, [element('div', { className: 'value' }, [input, reset])]),
     ]);
   });
   const table = rows.length > 0 ? element('table', {}, [element('tbody', {}, rows)])

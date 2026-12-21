@@ -134,8 +134,10 @@ test('starts ${@Class@CONSTANT} with the constant, until another value is typed'
     { key: 'sort', dollar: true },
   ]);
   assert.match(render({ a_Const_ACTIVE: '9' }).sql, /a = '9'/);
-  // Clearing the input goes back to the constant.
-  assert.match(render({ a_Const_ACTIVE: '' }).sql, /a = '1'/);
+  // Clearing the input does not bring the constant back by itself; the panel has a button for that.
+  assert.match(render({ a_Const_ACTIVE: '' }).sql, /a = '\$\{@a\.Const@ACTIVE\}'/);
+  const empty = previewStatement(element, 'a.M', fragments, {}, 'named', {}, false, new Map([['@a.Const@ACTIVE', '']]));
+  assert.match(empty.sql, /a = ''/);
 });
 
 test('keeps string literals as written when tidying spaces', () => {
