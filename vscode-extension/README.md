@@ -22,6 +22,7 @@ mapper XML の statement の中にカーソルを置いて `Ctrl+Shift+V`（Mac 
 - パラメータは `:name`、`?`、入力した値のどれかで出力できます。**SQL をコピー** して、DBeaver などの SQL クライアントで
   そのまま試せます
 - `${@com.example.Const@ACTIVE}` のような Java の定数は、Java のソースから値を読み取って最初から入れておきます。
+  `new` で作ったオブジェクトの定数なら、`${@com.example.Const@ACTIVE.code}` のようにプロパティもたどります。
   別の値に変えて試すこともできます
 - **Copilot Chat に渡す** ボタン（またはプレビューのタブの右クリック）で、組み立てた SQL をチャットの入力欄に入れられます。
   分岐、定数、入力した値を反映した SQL なので、Copilot が XML や Java を読んで調べる手間を減らせます。自分で送信するまで
