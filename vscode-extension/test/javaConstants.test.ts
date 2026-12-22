@@ -105,8 +105,120 @@ test('accepts the same class in several modules only when they agree', async () 
 });
 
 test('only takes a constant reference that is the whole expression', () => {
-  assert.deepEqual(parseConstantReference(' @a.b.Const$Inner@NAME '), { className: 'a.b.Const$Inner', name: 'NAME' });
-  for (const expression of ['name', '@a.B@NAME.code', '@a.B@call()', '@a.B@X + 1', '@@abs']) {
+  assert.deepEqual(parseConstantReference(' @a.b.Const$Inner@NAME '), { className: 'a.b.Const$Inner', name: 'NAME', path: [] });
+  assert.deepEqual(parseConstantReference('@a.B@NAME.code.value'), { className: 'a.B', name: 'NAME', path: ['code', 'value'] });
+  for (const expression of ['name', '@a.B@call()', '@a.B@X + 1', '@@abs', '@a.B@NAME.code()']) {
     assert.equal(parseConstantReference(expression), undefined, expression);
   }
+});
+
+// Constants that hold an object made with `new`, used as `${@jp.example.Codes@ACTIVE.code}`.
+const OBJECTS: Record<string, string[]> = {
+  Codes: [`package jp.example;
+
+import jp.example.status.Status;
+
+public class Codes {
+    // Only the objects are public; the codes themselves are private.
+    private static final String ACTIVE_CODE = "1";
+    private static final String PREFIX = "S";
+    public static final Status ACTIVE = new Status(ACTIVE_CODE, "有効");
+    public static final Status JOINED = new Status(PREFIX + ACTIVE_CODE, "x");
+    public static final Status COMPUTED = new Status(String.valueOf(2), "計算");
+    public static final Wrapper WRAPPED = new Wrapper(ACTIVE);
+    public static final LombokStatus LOMBOK = new LombokStatus("3", "l");
+    public static final Required REQUIRED = new Required("4");
+    public static final Defaults DEFAULTS = new Defaults();
+    public static final Tricky TRICKY = new Tricky("5");
+    public static final Odd ODD = new Odd("6");
+    public static final Overloaded OVERLOADED = new Overloaded("7");
+    public static final Status ANONYMOUS = new Status("8", "a") { };
+    public static final Missing MISSING = new Missing("9");
+    public static final SelfAssign SELF = new SelfAssign("10");
+
+    static class Wrapper {
+        private final Status status;
+        Wrapper(Status status) { this.status = status; }
+    }
+}
+`],
+  Status: [`package jp.example.status;
+
+public class Status {
+    private final String code;
+    private final String label;
+
+    public Status(String code, String label) {
+        super();
+        this.code = code;
+        this.label = label;
+    }
+
+    public String getCode() { return code; }
+    public String getLabel() { return this.label; }
+}
+`],
+  LombokStatus: ['package jp.example;\n@lombok.Value\npublic class LombokStatus { String code; String label; }'],
+  Required: ['package jp.example;\n@Data\npublic class Required { private final String code; private String note; }'],
+  Defaults: ['package jp.example;\npublic class Defaults { private final String code = "d"; private int count; }'],
+  Tricky: [`package jp.example;
+public class Tricky {
+    private final String code;
+    public Tricky(String code) { if (code == null) { code = "x"; } this.code = code; }
+}`],
+  Odd: [`package jp.example;
+public class Odd {
+    private final String code;
+    public Odd(String code) { this.code = code; }
+    public String getCode() { return code + "!"; }
+}`],
+  SelfAssign: [`package jp.example;
+public class SelfAssign {
+    private String code;
+    public SelfAssign(String code) { code = code; }
+}`],
+  Overloaded: [`package jp.example;
+public class Overloaded {
+    private final String code;
+    public Overloaded(String code) { this.code = code; }
+    public Overloaded(Integer code) { this.code = String.valueOf(code); }
+}`],
+};
+
+const objectLookup = (simpleName: string) => Promise.resolve(OBJECTS[simpleName] ?? []);
+const readObject = (expression: string) => constantValue(`@jp.example.Codes@${expression}`, objectLookup);
+
+test('reads properties of constants made with new, through private constants', async () => {
+  assert.equal(await readObject('ACTIVE.code'), '1');
+  assert.equal(await readObject('ACTIVE.label'), '有効');
+  assert.equal(await readObject('JOINED.code'), 'S1');
+  assert.equal(await readObject('WRAPPED.status.code'), '1');
+});
+
+test('reads Lombok constructors and field initializers', async () => {
+  assert.equal(await readObject('LOMBOK.code'), '3');
+  assert.equal(await readObject('LOMBOK.label'), 'l');
+  assert.equal(await readObject('REQUIRED.code'), '4');
+  assert.equal(await readObject('DEFAULTS.code'), 'd');
+});
+
+test('gives nothing for objects whose properties are not certain', async () => {
+  for (const expression of [
+    'ACTIVE', // the object itself: its toString() is not read
+    'ACTIVE.missing',
+    'COMPUTED.code', // a method call as the argument
+    'TRICKY.code', // the constructor does more than assign
+    'ODD.code', // the getter changes the value
+    'OVERLOADED.code', // two constructors with one parameter
+    'ANONYMOUS.code',
+    'MISSING.code',
+    'REQUIRED.note',
+    'DEFAULTS.count',
+    'ACTIVE_CODE.code',
+    'SELF.code', // `code = code;` assigns the parameter, not the field
+  ]) {
+    assert.equal(await readObject(expression), undefined, expression);
+  }
+  // The rest of the object is still read when one argument is not certain.
+  assert.equal(await readObject('COMPUTED.label'), '計算');
 });

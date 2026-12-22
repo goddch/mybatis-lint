@@ -4,6 +4,13 @@
  * only values that are certain are returned: literals, `+` between them, and other constants made
  * the same way. Anything else (a method call, a cast, a non-final field, two different files for
  * the same class) gives undefined, and the preview keeps asking for the value as before.
+ *
+ * A constant can also be an object, as in `static final Status ACTIVE = new Status(CODE, "on")`
+ * used as `${@com.example.Const@ACTIVE.code}`. Its properties are read from the class: a
+ * constructor that only assigns fields (`this.code = code;`), Lombok's `@AllArgsConstructor`,
+ * `@RequiredArgsConstructor`, `@Value` or `@Data`, and field initializers. A constructor doing
+ * anything else, overloaded constructors with the same number of parameters, or a getter that
+ * returns something other than its field make the value uncertain.
  */
 
 import { maskJava, splitTopLevel } from './javaSource';
@@ -12,7 +19,11 @@ import { maskJava, splitTopLevel } from './javaSource';
 export type JavaSourceLookup = (simpleName: string) => Promise<string[]>;
 
 /** A constant's value with the Java type that decides what `+` means and how it is written out. */
-type Value = { kind: 'string' | 'char' | 'decimal' | 'boolean'; text: string } | { kind: 'integer'; value: bigint };
+type Value =
+  | { kind: 'string' | 'char' | 'decimal' | 'boolean'; text: string }
+  | { kind: 'integer'; value: bigint }
+  /** An object made with `new`; a property is undefined when its value is not certain. */
+  | { kind: 'object'; properties: Map<string, Value | undefined> };
 
 interface ClassReference {
   /** The top-level class, which is also the file name. */
@@ -29,6 +40,8 @@ interface ClassSource {
   code: string;
   reference: ClassReference;
   kind: string;
+  /** Offset of the `class` / `interface` / ... keyword, for the annotations before it. */
+  start: number;
   header: string;
   bodyStart: number;
   bodyEnd: number;
@@ -37,10 +50,13 @@ interface ClassSource {
 // Constants can refer to each other in a circle by mistake; Java rejects that, so give up early.
 const MAX_DEPTH = 10;
 
-/** The class and constant name of an OGNL static field reference that is the whole expression. */
-export function parseConstantReference(expression: string): { className: string; name: string } | undefined {
-  const match = /^@([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)@([A-Za-z_$][\w$]*)$/.exec(expression.trim());
-  return match ? { className: match[1], name: match[2] } : undefined;
+/**
+ * The class and constant name of an OGNL static field reference that is the whole expression, and
+ * the properties read from it (`code` in `@a.Const@ACTIVE.code`).
+ */
+export function parseConstantReference(expression: string): { className: string; name: string; path: string[] } | undefined {
+  const match = /^@([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)@([A-Za-z_$][\w$]*)((?:\.[A-Za-z_$][\w$]*)*)$/.exec(expression.trim());
+  return match ? { className: match[1], name: match[2], path: match[3].split('.').filter((part) => part.length > 0) } : undefined;
 }
 
 /** What `${expression}` writes into the SQL, or undefined when the value is not certain. */
@@ -49,8 +65,12 @@ export async function constantValue(expression: string, lookup: JavaSourceLookup
   if (!reference) {
     return undefined;
   }
-  const value = await valueInClass(classReference(reference.className), reference.name, lookup, 0);
-  return value === undefined ? undefined : written(value);
+  let value = await valueInClass(classReference(reference.className), reference.name, lookup, 0);
+  for (const property of reference.path) {
+    value = value?.kind === 'object' ? value.properties.get(property) : undefined;
+  }
+  // The object itself would be written with its toString(), which is not read here.
+  return value === undefined || value.kind === 'object' ? undefined : written(value);
 }
 
 /** `a.b.Const$Inner` (the binary name OGNL uses) or `a.b.Const.Inner` (as written in Java). */
@@ -80,11 +100,27 @@ async function valueInClass(
       values.push(await valueInSource(source, name, lookup, depth));
     }
   }
+  return agreed(values);
+}
+
+/** The value when every copy of a class (one per module) gives the same; otherwise undefined. */
+function agreed(values: Array<Value | undefined>): Value | undefined {
   // The same class in several modules is fine as long as they agree.
   const [first] = values;
-  return first !== undefined && values.every((value) => value !== undefined && written(value) === written(first))
+  return first !== undefined && values.every((value) => value !== undefined && serialized(value) === serialized(first))
     ? first
     : undefined;
+}
+
+function serialized(value: Value | undefined): string {
+  if (value === undefined) {
+    return '?';
+  }
+  if (value.kind === 'object') {
+    const entries = [...value.properties.entries()].sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([name, property]) => `${name}=${serialized(property)}`).join(',')}}`;
+  }
+  return `${value.kind}:${written(value)}`;
 }
 
 async function valueInSource(source: ClassSource, name: string, lookup: JavaSourceLookup, depth: number): Promise<Value | undefined> {
@@ -168,7 +204,7 @@ function declarationIn(code: string, name: string, from: number, to: number) {
   for (let match = pattern.exec(code); match && match.index < to; match = pattern.exec(code)) {
     if (braceDepth(code, from, match.index) === 0) {
       const bodyStart = pattern.lastIndex;
-      return { kind: match[1], header: match[2], bodyStart, bodyEnd: matchingBrace(code, bodyStart) };
+      return { kind: match[1], start: match.index, header: match[2], bodyStart, bodyEnd: matchingBrace(code, bodyStart) };
     }
   }
   return undefined;
@@ -311,6 +347,18 @@ async function operand(
   if (number) {
     return number;
   }
+  const created = /^new\s+([\w$]+(?:\.[\w$]+)*)\s*(?:<[^()]*>)?\s*\(/.exec(masked);
+  if (created) {
+    const open = created[0].length - 1;
+    // `new X() { ... }` (an anonymous class) or anything after the arguments is not a plain object.
+    if (open + closingParen(masked.slice(open)) !== masked.length - 1) {
+      return undefined;
+    }
+    const args = await Promise.all(
+      splitTopLevel(source.code, start + open + 1, end - 1).map((span) => evaluate(span, source, lookup, depth + 1)),
+    );
+    return newObject(created[1], args, source, lookup, depth + 1);
+  }
   const name = /^(?:([\w$]+(?:\.[\w$]+)*)\.)?([A-Za-z_$][\w$]*)$/.exec(text);
   if (!name) {
     return undefined;
@@ -341,7 +389,277 @@ async function simpleName(name: string, source: ClassSource, lookup: JavaSourceL
   return imported ? valueInClass(classReference(imported), name, lookup, depth) : undefined;
 }
 
+// --- Objects made with `new` -----------------------------------------------------------------------
+
+/** A field declared in a class body. */
+interface FieldDeclaration {
+  name: string;
+  type: string;
+  isStatic: boolean;
+  isFinal: boolean;
+  initializer?: [number, number];
+}
+
+/** A constructor or a method: its parameters and the span of its body. */
+interface CallableDeclaration {
+  name: string;
+  parameters: Array<{ name: string; type: string }> | undefined;
+  body: [number, number];
+}
+
+/** `new Type(args)` written in `source`: the object, or undefined when its class cannot be read. */
+async function newObject(
+  typeName: string,
+  args: Array<Value | undefined>,
+  source: ClassSource,
+  lookup: JavaSourceLookup,
+  depth: number,
+): Promise<Value | undefined> {
+  if (depth > MAX_DEPTH) {
+    return undefined;
+  }
+  const sources = await classSourcesNamed(typeName.replace(/<.*$/, ''), source, lookup);
+  if (sources.length === 0) {
+    return undefined;
+  }
+  return agreed(await Promise.all(sources.map((classSource) => objectOf(classSource, args, lookup, depth))));
+}
+
+/** The class named `className` as written in `source`, found the way the Java compiler would. */
+async function classSourcesNamed(className: string, source: ClassSource, lookup: JavaSourceLookup): Promise<ClassSource[]> {
+  const [first, ...rest] = className.split('.');
+  const candidates: ClassReference[] = [];
+  if (/^[a-z]/.test(first)) {
+    candidates.push(classReference(className));
+  } else {
+    const { outer, packageName, nested } = source.reference;
+    for (let level = nested.length; level >= 0; level--) {
+      candidates.push({ packageName, outer, nested: [...nested.slice(0, level), first, ...rest] });
+    }
+    if (first === outer) {
+      candidates.push({ packageName, outer, nested: rest });
+    }
+    const imported = new RegExp(`\\bimport\\s+([\\w.$]+\\.${escapeRegExp(first)})\\s*;`).exec(source.code)?.[1];
+    if (imported) {
+      candidates.push(classReference([imported, ...rest].join('.')));
+    }
+    const packages = [packageName, ...[...source.code.matchAll(/\bimport\s+([\w.]+)\.\*\s*;/g)].map((match) => match[1])];
+    candidates.push(...packages.map((candidate) => ({ packageName: candidate, outer: first, nested: rest })));
+  }
+  for (const candidate of candidates) {
+    const found: ClassSource[] = [];
+    for (const text of await lookup(candidate.outer)) {
+      const classSource = findClass(text, candidate);
+      if (classSource) {
+        found.push(classSource);
+      }
+    }
+    if (found.length > 0) {
+      return found;
+    }
+  }
+  return [];
+}
+
+/** The properties an instance of the class gets from `new Class(args)`. */
+async function objectOf(
+  source: ClassSource,
+  args: Array<Value | undefined>,
+  lookup: JavaSourceLookup,
+  depth: number,
+): Promise<Value | undefined> {
+  // Enums cannot be made with `new`; records and interfaces are not read (yet).
+  if (source.kind !== 'class') {
+    return undefined;
+  }
+  const { fields, constructors, methods } = members(source);
+  const instanceFields = fields.filter((field) => !field.isStatic);
+  const properties = new Map<string, Value | undefined>();
+  for (const field of instanceFields) {
+    properties.set(
+      field.name,
+      field.initializer ? convert(await evaluate(field.initializer, source, lookup, depth), field.type) : undefined,
+    );
+  }
+  const fieldType = (name: string) => instanceFields.find((field) => field.name === name)?.type;
+
+  const matching = constructors.filter((constructor) => constructor.parameters?.length === args.length);
+  if (matching.length > 1 || constructors.some((constructor) => constructor.parameters === undefined)) {
+    // Overloads told apart by type, or a parameter list that could not be read.
+    return undefined;
+  }
+  if (matching.length === 1) {
+    const parameters = matching[0].parameters ?? [];
+    const assignments = fieldAssignments(source, matching[0].body);
+    // `code = code;` without `this.` assigns the parameter, not the field: the field keeps its old value.
+    if (!assignments || assignments.some((assignment) => !assignment.qualified
+      && parameters.some((parameter) => parameter.name === assignment.field))) {
+      return undefined;
+    }
+    for (const assignment of assignments) {
+      const type = fieldType(assignment.field);
+      if (type === undefined) {
+        return undefined;
+      }
+      const text = source.code.slice(...assignment.value).trim();
+      const index = parameters.findIndex((parameter) => parameter.name === text);
+      const value = index >= 0
+        ? convert(args[index], parameters[index].type)
+        : await evaluate(assignment.value, source, lookup, depth);
+      properties.set(assignment.field, convert(value, type));
+    }
+  } else if (constructors.length === 0 && args.length > 0) {
+    // No constructor written: Lombok makes one with the fields, in the order they are declared.
+    const annotations = classAnnotations(source);
+    const parameters = /@(?:lombok\.)?(?:AllArgsConstructor|Value)\b/.test(annotations)
+      ? instanceFields.filter((field) => !(field.isFinal && field.initializer))
+      : /@(?:lombok\.)?(?:RequiredArgsConstructor|Data)\b/.test(annotations)
+        ? instanceFields.filter((field) => field.isFinal && !field.initializer)
+        : undefined;
+    if (!parameters || parameters.length !== args.length) {
+      return undefined;
+    }
+    parameters.forEach((field, index) => properties.set(field.name, convert(args[index], field.type)));
+  } else if (constructors.length > 0) {
+    return undefined;
+  }
+
+  // OGNL reads `code` through getCode() when there is one; only `return code;` keeps the field's value.
+  for (const name of [...properties.keys()]) {
+    const capitalized = name.charAt(0).toUpperCase() + name.slice(1);
+    const getter = methods.find((method) => (method.name === `get${capitalized}` || method.name === `is${capitalized}`)
+      && method.parameters?.length === 0);
+    if (getter && !new RegExp(`^\\s*return\\s+(?:this\\.)?${escapeRegExp(name)}\\s*;\\s*$`).test(source.code.slice(...getter.body))) {
+      properties.set(name, undefined);
+    }
+  }
+  return { kind: 'object', properties };
+}
+
+/** The annotations and modifiers written before the class keyword. */
+function classAnnotations(source: ClassSource): string {
+  const before = source.code.slice(0, source.start);
+  const from = Math.max(before.lastIndexOf(';'), before.lastIndexOf('}'), before.lastIndexOf('{')) + 1;
+  return before.slice(from);
+}
+
+/**
+ * The fields set by a constructor body that only assigns them (`this.code = code;`, optionally
+ * after `super();`). Anything else (a condition, a call, another constructor) gives undefined.
+ */
+function fieldAssignments(
+  source: ClassSource,
+  [from, to]: [number, number],
+): Array<{ field: string; qualified: boolean; value: [number, number] }> | undefined {
+  const code = source.code;
+  if (code.slice(from, to).includes('{')) {
+    return undefined;
+  }
+  const assignments: Array<{ field: string; qualified: boolean; value: [number, number] }> = [];
+  let start = from;
+  for (let i = from; i <= to; i++) {
+    if (i < to && code[i] !== ';') {
+      continue;
+    }
+    const statement = code.slice(start, i);
+    const offset = start;
+    start = i + 1;
+    if (statement.trim().length === 0 || /^\s*super\s*\(\s*\)\s*$/.test(statement)) {
+      continue;
+    }
+    const assignment = /^\s*(this\s*\.\s*)?([A-Za-z_$][\w$]*)\s*=(?!=)/.exec(statement);
+    if (!assignment) {
+      return undefined;
+    }
+    assignments.push({ field: assignment[2], qualified: assignment[1] !== undefined, value: [offset + assignment[0].length, i] });
+  }
+  return assignments;
+}
+
+const MODIFIERS = /^(?:(?:public|protected|private|static|final|transient|volatile|abstract|synchronized|native|strictfp|default)\s+)*/;
+
+/** The fields, constructors and methods declared directly in a class body. */
+function members(source: ClassSource): { fields: FieldDeclaration[]; constructors: CallableDeclaration[]; methods: CallableDeclaration[] } {
+  const { code, bodyStart, bodyEnd } = source;
+  const fields: FieldDeclaration[] = [];
+  const constructors: CallableDeclaration[] = [];
+  const methods: CallableDeclaration[] = [];
+  const className = source.reference.nested.at(-1) ?? source.reference.outer;
+  let start = bodyStart;
+  for (let i = bodyStart; i < bodyEnd; i++) {
+    if (code[i] === '{') {
+      const header = code.slice(start, i).replace(ANNOTATIONS, '');
+      const close = matchingBrace(code, i + 1);
+      if (header.replace(/\([^()]*\)/g, '').includes('=')) {
+        // `= {...}` or `= new X() {...}`: part of a field initializer that ends at the next `;`.
+        i = close;
+        continue;
+      }
+      const callable = /([A-Za-z_$][\w$]*)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)\s*(?:throws\s[\w.$,\s]+)?$/.exec(header.trim());
+      if (callable && !/\b(?:class|interface|enum|record|new)\b/.test(header)) {
+        const declaration = { name: callable[1], parameters: parameterList(callable[2]), body: [i + 1, close] as [number, number] };
+        (callable[1] === className && !/[\w$>\]]\s+[A-Za-z_$][\w$]*\s*\($/.test(header.trim().replace(/\(.*$/s, '(').replace(MODIFIERS, ''))
+          ? constructors
+          : methods).push(declaration);
+      }
+      i = close;
+      start = i + 1;
+      continue;
+    }
+    if (code[i] !== ';') {
+      continue;
+    }
+    const memberStart = start + (ANNOTATIONS.exec(code.slice(start, i))?.[0].length ?? 0);
+    start = i + 1;
+    const member = code.slice(memberStart, i);
+    const modifiers = MODIFIERS.exec(member)?.[0] ?? '';
+    const declaration = /^([\w.$]+(?:\s*<.*>)?(?:\s*\[\s*\])*)\s+([\w$]+)\s*(=|,|$)/s.exec(member.slice(modifiers.length));
+    if (!declaration || member.includes('(') && !member.slice(0, member.indexOf('(')).includes('=')) {
+      // An abstract method or a statement-like member.
+      continue;
+    }
+    const isStatic = source.kind === 'interface' || /\bstatic\b/.test(modifiers);
+    const isFinal = source.kind === 'interface' || /\bfinal\b/.test(modifiers);
+    const declaratorsFrom = memberStart + modifiers.length + declaration[1].length;
+    for (const [from, to] of splitTopLevel(code, declaratorsFrom, i)) {
+      const declarator = /^\s*([\w$]+)\s*(=)?/.exec(code.slice(from, to));
+      if (!declarator) {
+        continue;
+      }
+      fields.push({
+        name: declarator[1],
+        type: declaration[1],
+        isStatic,
+        isFinal,
+        ...(declarator[2] ? { initializer: [from + declarator[0].length, to] as [number, number] } : {}),
+      });
+    }
+  }
+  return { fields, constructors, methods };
+}
+
+/** `String code, final int n` → names and types; undefined for varargs or anything unusual. */
+function parameterList(text: string): Array<{ name: string; type: string }> | undefined {
+  const parameters: Array<{ name: string; type: string }> = [];
+  const plain = text.replace(/@[\w.]+(?:\([^()]*\))?/g, ' ').trim();
+  if (plain.length === 0) {
+    return parameters;
+  }
+  for (const part of splitTopLevel(plain, 0, plain.length).map(([from, to]) => plain.slice(from, to).trim())) {
+    const parameter = /^(?:final\s+)?([\w.$]+(?:\s*<.*>)?(?:\s*\[\s*\])*)\s+([A-Za-z_$][\w$]*)$/s.exec(part);
+    if (!parameter) {
+      return undefined;
+    }
+    parameters.push({ type: parameter[1], name: parameter[2] });
+  }
+  return parameters;
+}
+
 function add(left: Value, right: Value): Value | undefined {
+  if (left.kind === 'object' || right.kind === 'object') {
+    // Concatenating an object writes its toString(), which is not read here.
+    return undefined;
+  }
   if (left.kind === 'string' || right.kind === 'string') {
     return { kind: 'string', text: written(left) + written(right) };
   }
@@ -405,7 +723,8 @@ function convert(value: Value | undefined, type: string): Value | undefined {
     case 'Double':
       return value.kind === 'decimal' ? value : undefined;
     default:
-      return undefined;
+      // A field of a class type holds the object made with `new` as it is.
+      return value.kind === 'object' && /^[A-Z]/.test(simple) ? value : undefined;
   }
 }
 
@@ -413,8 +732,11 @@ function inRange(value: Value, bits: number): Value | undefined {
   return value.kind === 'integer' && BigInt.asIntN(bits, value.value) === value.value ? value : undefined;
 }
 
-/** What MyBatis writes for `${...}`: String.valueOf(value). */
+/** What MyBatis writes for `${...}`: String.valueOf(value). An object's toString() is not read. */
 function written(value: Value): string {
+  if (value.kind === 'object') {
+    return '';
+  }
   return value.kind === 'integer' ? value.value.toString() : value.text;
 }
 
