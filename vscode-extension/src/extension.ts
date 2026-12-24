@@ -10,16 +10,16 @@ import type { CallTreeNode } from './callTree';
 import { CheckScheduler, isRelevantForCheck } from './checkScheduler';
 import { groupDiagnosticsByUri, PlainDiagnosticSeverity } from './diagnosticsMapper';
 import { insertColumnHints, lineEndHints } from './insertColumnHints';
-import { constantValue } from './javaConstants';
+import { JavaConstants } from './javaConstants';
 import { parseJavaType } from './javaSource';
 import type { JavaType } from './javaSource';
 import { completionsAt, hoverAt, typesFromSources } from './mapperAssist';
 import { childElements, parseXml } from './mapperXml';
 import type { XmlElement } from './mapperXml';
 import { previewStatement } from './sqlPreview';
-import type { ParameterStyle, PreviewChoices } from './sqlPreview';
+import type { ParameterStyle, PreviewChoices, PreviewConstant } from './sqlPreview';
 import { sqlPreviewHtml } from './sqlPreviewHtml';
-import { previewStrings } from './sqlPreviewStrings';
+import { constantProblem, previewStrings } from './sqlPreviewStrings';
 import type { PreviewStrings } from './sqlPreviewStrings';
 import type { JavaLookup } from './mapperAssist';
 import {
@@ -116,7 +116,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   const mapperXml: vscode.DocumentSelector = { scheme: 'file', pattern: '**/*.xml' };
-  const sqlPreview = new SqlPreview();
+  const sqlPreview = new SqlPreview(output);
   context.subscriptions.push(
     sqlPreview,
     vscode.commands.registerCommand('mybatisLint.showSqlPreview', () => sqlPreview.show()),
@@ -326,10 +326,13 @@ async function readJavaTypes(simpleName: string): Promise<JavaType[]> {
   return typesFromSources(await readJavaSources(simpleName));
 }
 
-/** The texts of the files named `<simpleName>.java`. */
-async function readJavaSources(simpleName: string): Promise<string[]> {
+/** The texts of the files named `<simpleName>.java`; if any are in the folder of the package, only of those. */
+async function readJavaSources(simpleName: string, packageName?: string): Promise<string[]> {
+  // Large projects can have the same name in many packages. Listing the files is cheap, reading them all is not.
+  const found = await vscode.workspace.findFiles(`**/${simpleName}.java`, NAVIGATION_EXCLUDE, 1000);
+  const inPackage = packageName ? found.filter(({ path }) => path.endsWith(`/${packageName.replace(/\./g, '/')}/${simpleName}.java`)) : [];
   const texts: string[] = [];
-  for (const file of await vscode.workspace.findFiles(`**/${simpleName}.java`, NAVIGATION_EXCLUDE, 20)) {
+  for (const file of (inPackage.length > 0 ? inPackage : found).slice(0, 20)) {
     // Open documents may have unsaved edits; read those from the editor, the rest from disk.
     const open = vscode.workspace.textDocuments.find((candidate) => candidate.uri.toString() === file.toString());
     const text = open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(file)).toString('utf8');
@@ -568,14 +571,18 @@ class SqlPreview implements vscode.Disposable {
   private current: { document: vscode.TextDocument; id: string } | undefined;
   /** Other mapper files, for <include> across files; refreshed when the panel opens and on save. */
   private mappers: XmlElement[] = [];
-  /** Values of the Java constants seen so far, by expression; undefined when the value could not be read. */
-  private readonly constants = new Map<string, string | undefined>();
+  /** The Java constants seen so far, by expression. */
+  private readonly constants = new Map<string, PreviewConstant>();
+  /** Keeps the Java files it has read, so it is replaced when they change. */
+  private reader = new JavaConstants(readJavaSources);
   /** Finishes when the constants of the statement shown have been read. */
   private constantsRead: Promise<void> = Promise.resolve();
   private lastSql = '';
   /** Builds the text for the chat from the statement shown. */
   private chatText: (() => string) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(private readonly output: vscode.OutputChannel) { }
 
   /** Opens or reveals the panel; returns the SQL it shows (the end-to-end tests read it). */
   async show(): Promise<string> {
@@ -603,13 +610,15 @@ class SqlPreview implements vscode.Disposable {
           if (affectsLanguage(event)) {
             // The page is rebuilt in the new language; it asks for the statement again when ready.
             this.setHtml();
+            this.readConstants([...this.constants.keys()]);
           }
         }),
         vscode.workspace.onDidSaveTextDocument(async (document) => {
           if (document.fileName.endsWith('.xml')) {
             await this.loadMappers();
             this.render();
-          } else if (document.fileName.endsWith('.java') && this.constants.size > 0) {
+          } else if (document.fileName.endsWith('.java')) {
+            this.reader = new JavaConstants(readJavaSources);
             this.readConstants([...this.constants.keys()]);
           }
         }),
@@ -648,6 +657,7 @@ class SqlPreview implements vscode.Disposable {
     this.chatText = undefined;
     // Java files may change while the panel is closed.
     this.constants.clear();
+    this.reader = new JavaConstants(readJavaSources);
     clearTimeout(this.timer);
     this.disposables.splice(0).forEach((disposable) => disposable.dispose());
   }
@@ -660,15 +670,34 @@ class SqlPreview implements vscode.Disposable {
 
   /** Reads the constants from the Java sources, then shows the statement again with their values. */
   private readConstants(expressions: string[]): void {
+    const { reader } = this;
     this.constantsRead = Promise.all(
-      // A file that cannot be read leaves the constant unknown; the rest of the preview still works.
-      expressions.map(async (expression) => [expression, await constantValue(expression, readJavaSources).catch(() => undefined)] as const),
-    ).then((values) => {
-      if (this.panel) {
-        values.forEach(([expression, value]) => this.constants.set(expression, value));
+      expressions.map(async (expression) => [expression, await this.readConstant(reader, expression)] as const),
+    ).then((constants) => {
+      // After a change of the Java files, a newer reader is at work.
+      if (this.panel && reader === this.reader) {
+        constants.forEach(([expression, constant]) => this.constants.set(expression, constant));
         this.render();
       }
     });
+  }
+
+  private async readConstant(reader: JavaConstants, expression: string): Promise<PreviewConstant> {
+    let problem: string;
+    try {
+      const value = await reader.read(expression);
+      if ('text' in value) {
+        return { initial: value.text };
+      }
+      problem = constantProblem(value.problem, displayLanguage());
+    } catch (error) {
+      // A file that cannot be read leaves the constant unknown; the rest of the preview still works.
+      problem = error instanceof Error ? error.message : String(error);
+    }
+    if (this.constants.get(expression)?.problem !== problem) {
+      log(this.output, `SQL preview: ${expression}: ${problem}`);
+    }
+    return { problem };
   }
 
   /** Shows the statement under the cursor; outside statements, the last one stays. */

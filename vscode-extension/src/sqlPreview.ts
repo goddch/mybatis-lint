@@ -60,7 +60,12 @@ export interface PreviewParameter {
   constant?: string;
   /** The constant's value, used until the user changes the input. */
   initial?: string;
+  /** Why the constant's value could not be read, in the language of the panel. */
+  problem?: string;
 }
+
+/** What is known about a Java constant: its value, or the reason why there is none. */
+export type PreviewConstant = Pick<PreviewParameter, 'initial' | 'problem'>;
 
 export interface PreviewResult {
   sql: string;
@@ -98,8 +103,8 @@ interface RenderContext {
   auto: boolean;
   /** Collection names of the statement's `<foreach>` and how many times each repeats. */
   collectionSizes: Map<string, number>;
-  /** Known values of Java constants, by the expression as written. */
-  constants: ReadonlyMap<string, string | undefined>;
+  /** The Java constants read so far, by the expression as written. */
+  constants: ReadonlyMap<string, PreviewConstant>;
 }
 
 export function previewStatement(
@@ -110,7 +115,7 @@ export function previewStatement(
   style: ParameterStyle = 'named',
   values: Record<string, string> = {},
   auto = false,
-  constants: ReadonlyMap<string, string | undefined> = new Map(),
+  constants: ReadonlyMap<string, PreviewConstant> = new Map(),
 ): PreviewResult {
   const context: RenderContext = {
     namespace,
@@ -389,14 +394,9 @@ function renderText(text: string, context: RenderContext): string {
     const key = parameterKey(resolved.name);
     const dollar = sign === '$';
     const constant = dollar && parseConstantReference(expression) ? expression : undefined;
-    const initial = constant === undefined ? undefined : context.constants.get(constant);
+    const known = constant === undefined ? undefined : context.constants.get(constant);
     if (!context.parameters.has(key) || context.parameters.get(key)?.testOnly) {
-      context.parameters.set(key, {
-        key,
-        dollar,
-        ...(constant !== undefined ? { constant } : {}),
-        ...(initial !== undefined ? { initial } : {}),
-      });
+      context.parameters.set(key, { key, dollar, ...(constant !== undefined ? { constant } : {}), ...known });
     }
     const value = context.values[key];
     if (dollar) {
@@ -404,7 +404,7 @@ function renderText(text: string, context: RenderContext): string {
         return value;
       }
       // A cleared input is unresolved, like any other `${...}`; only an untouched one uses the constant.
-      return value === undefined || value === initial ? initial ?? match : match;
+      return value === undefined || value === known?.initial ? known?.initial ?? match : match;
     }
     if (context.style === 'question') {
       return '?';

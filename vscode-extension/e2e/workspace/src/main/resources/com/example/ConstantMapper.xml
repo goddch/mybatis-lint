@@ -4,6 +4,7 @@
   <select id="findActive" resultType="long">
     SELECT USER_ID
     FROM users
-    WHERE STATUS = '${@com.example.Codes@ACTIVE}' AND LEVEL = ${@com.example.Codes@LEVEL} AND KIND = ${@com.example.Codes@unknown}
+    WHERE STATUS IN ('${@com.example.Codes@ACTIVE}', '${@com.example.Codes@CLOSED.code}')
+      AND LEVEL = ${@com.example.Codes@LEVEL} AND KIND = ${@com.example.Codes@unknown}
   </select>
 </mapper>

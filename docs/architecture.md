@@ -146,8 +146,17 @@ if the output shape grows significantly more complex, revisit this decision.
 - `src/chatPrompt.ts` — the text the SQL preview puts into the Copilot Chat
   input (the SQL, statement, database and parameters without a value).
 - `src/javaConstants.ts` — reads the values of the Java constants used as
-  `${@com.example.Const@NAME}` from source text, so the preview can fill them
-  in. It returns a value only when it is certain (literals and `+`).
+  `${@com.example.Const@NAME}` or `${@com.example.Const@NAME.code}` from source
+  text, so the preview can fill them in. It loads the files a value depends on
+  and returns the value only when it is certain, otherwise the reason. The
+  value is worked out by `src/javaInterpreter.ts`, which follows field
+  initializers, constructors, getters and static methods without compiling or
+  running anything; code it cannot follow makes only the values it may change
+  unknown. It uses `src/javaSyntax.ts` (tokens, class members, statements and
+  expressions), `src/javaLombok.ts` (the members Lombok generates),
+  `src/javaClasses.ts` (which class a name means, and its superclasses),
+  `src/javaOverloads.ts` (which method or constructor a call means) and
+  `src/javaValues.ts` (operators, conversions and common JDK methods).
 - `src/sqlPreview.ts` — builds the plain SQL of a statement for chosen
   branches, following MyBatis's rules for `<where>`, `<set>`, `<trim>`,
   `<foreach>` and `<include>`. The analyzer's `DynamicSqlRenderer` follows the

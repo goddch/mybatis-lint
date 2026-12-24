@@ -122,7 +122,7 @@ test('writes parameters as ?, or as the values typed in', () => {
 
 test('starts ${@Class@CONSTANT} with the constant, until another value is typed', () => {
   const element = parseXml("<select id=\"x\">SELECT * FROM t WHERE a = '${@a.Const@ACTIVE}' AND b = ${@a.Const@OTHER} AND c = ${sort}</select>")!;
-  const constants = new Map([['@a.Const@ACTIVE', '1'], ['@a.Const@OTHER', undefined]]);
+  const constants = new Map([['@a.Const@ACTIVE', { initial: '1' }], ['@a.Const@OTHER', { problem: 'Const has no OTHER.' }]]);
   const render = (values: Record<string, string>) =>
     previewStatement(element, 'a.M', fragments, {}, 'named', values, false, constants);
 
@@ -130,14 +130,20 @@ test('starts ${@Class@CONSTANT} with the constant, until another value is typed'
   assert.equal(initial.sql, "SELECT * FROM t WHERE a = '1' AND b = ${@a.Const@OTHER} AND c = ${sort}");
   assert.deepEqual(initial.parameters, [
     { key: 'a_Const_ACTIVE', dollar: true, constant: '@a.Const@ACTIVE', initial: '1' },
-    { key: 'a_Const_OTHER', dollar: true, constant: '@a.Const@OTHER' },
+    { key: 'a_Const_OTHER', dollar: true, constant: '@a.Const@OTHER', problem: 'Const has no OTHER.' },
     { key: 'sort', dollar: true },
   ]);
   assert.match(render({ a_Const_ACTIVE: '9' }).sql, /a = '9'/);
   // Clearing the input does not bring the constant back by itself; the panel has a button for that.
   assert.match(render({ a_Const_ACTIVE: '' }).sql, /a = '\$\{@a\.Const@ACTIVE\}'/);
-  const empty = previewStatement(element, 'a.M', fragments, {}, 'named', {}, false, new Map([['@a.Const@ACTIVE', '']]));
+  const empty = previewStatement(element, 'a.M', fragments, {}, 'named', {}, false, new Map([['@a.Const@ACTIVE', { initial: '' }]]));
   assert.match(empty.sql, /a = ''/);
+});
+
+test('asks for a constant that has not been read yet, or is not one', () => {
+  const element = parseXml('<select id="x">SELECT ${@a.Const@ACTIVE.code}, ${@a.Const@ACTIVE.getCode()}, ${@a.Const@of(1)}</select>')!;
+  assert.deepEqual(previewStatement(element, 'a.M', fragments, {}).parameters.map(({ constant }) => constant),
+    ['@a.Const@ACTIVE.code', '@a.Const@ACTIVE.getCode()', undefined]);
 });
 
 test('writes a space between nodes, and nothing for an empty <foreach>', () => {

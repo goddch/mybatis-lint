@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import type { Problem } from '../src/javaValues';
 import { sqlPreviewHtml } from '../src/sqlPreviewHtml';
-import { previewStrings } from '../src/sqlPreviewStrings';
+import { constantProblem, previewStrings } from '../src/sqlPreviewStrings';
 
 test('gives the words of the chosen language', () => {
   assert.equal(previewStrings('ja').lang, 'ja');
@@ -26,4 +27,22 @@ test('embeds the words without letting them close the script', () => {
   assert.ok(!script.slice(1).includes('<select>'), 'no raw < from the words');
   assert.ok(script.includes('\\u003cselect>'));
   assert.ok(html.includes('<html lang="ja">'));
+});
+
+test('says in both languages why a Java constant has no value', () => {
+  const problems: Array<[Problem, string, string]> = [
+    [{ kind: 'noSource', name: 'ValueObject' }, 'The source of ValueObject was not found.', 'ValueObject のソースが見つかりません。'],
+    [{ kind: 'differs', name: 'Status' }, 'Status is in several files, with different values.', 'Status が複数のファイルにあり、値が違います。'],
+    [{ kind: 'notFound', name: 'code', owner: 'Status' }, 'Status has no code.', 'Status に code が見つかりません。'],
+    [{ kind: 'notConstant', name: 'Const.ACTIVE' }, 'Const.ACTIVE is not static final.', 'Const.ACTIVE は static final ではありません。'],
+    [{ kind: 'noValue', name: 'Status.code' }, 'Status.code has no value.', 'Status.code に値が入っていません。'],
+    [{ kind: 'noToString', name: 'Status' }, 'The text of Status is not known, because its toString() could not be read.',
+      'Status を文字列にした結果がわかりません（toString() を読み取れません）。'],
+    [{ kind: 'unsupported', file: 'Status.java', line: 12 }, 'Line 12 of Status.java could not be followed.',
+      'Status.java の 12 行目を読み取れませんでした。'],
+  ];
+  for (const [problem, english, japanese] of problems) {
+    assert.equal(constantProblem(problem, 'en'), english);
+    assert.equal(constantProblem(problem, 'ja'), japanese);
+  }
 });
