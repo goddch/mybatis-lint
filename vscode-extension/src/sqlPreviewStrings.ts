@@ -4,6 +4,7 @@
  * language and sends the whole set to the page.
  */
 
+import type { Problem } from './javaValues';
 import type { DisplayLanguage } from './language';
 
 export interface PreviewStrings {
@@ -152,4 +153,26 @@ const JA: PreviewStrings = {
 /** The words in the language from {@link resolveLanguage}. */
 export function previewStrings(language: DisplayLanguage): PreviewStrings {
   return language === 'ja' ? JA : EN;
+}
+
+/** Why the value of a Java constant could not be read, so that the user knows where to look. */
+export function constantProblem(problem: Problem, language: DisplayLanguage): string {
+  const isJapanese = language === 'ja';
+  switch (problem.kind) {
+    case 'noSource':
+      return isJapanese ? `${problem.name} のソースが見つかりません。` : `The source of ${problem.name} was not found.`;
+    case 'differs':
+      return isJapanese ? `${problem.name} が複数のファイルにあり、値が違います。` : `${problem.name} is in several files, with different values.`;
+    case 'notFound':
+      return isJapanese ? `${problem.owner} に ${problem.name} が見つかりません。` : `${problem.owner} has no ${problem.name}.`;
+    case 'notConstant':
+      return isJapanese ? `${problem.name} は static final ではありません。` : `${problem.name} is not static final.`;
+    case 'noValue':
+      return isJapanese ? `${problem.name} に値が入っていません。` : `${problem.name} has no value.`;
+    case 'noToString':
+      return isJapanese ? `${problem.name} を文字列にした結果がわかりません（toString() を読み取れません）。`
+        : `The text of ${problem.name} is not known, because its toString() could not be read.`;
+    case 'unsupported':
+      return isJapanese ? `${problem.file} の ${problem.line} 行目を読み取れませんでした。` : `Line ${problem.line} of ${problem.file} could not be followed.`;
+  }
 }

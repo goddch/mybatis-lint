@@ -166,6 +166,7 @@ td.name .key { display: block; width: max-content; max-width: 40vw; overflow-wra
 .value { display: flex; gap: 6px; }
 .value button { padding: 2px 8px; }
 .value button:disabled { opacity: 0.45; cursor: default; }
+.value + .hint { margin-top: 3px; overflow-wrap: anywhere; }
 input[type=text] { flex: 1; min-width: 0; width: 100%; padding: 3px 6px; border-radius: 2px; font-family: var(--mono);
   background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border, var(--border)); }
 .note { color: var(--muted); font-size: 0.85em; margin-top: 18px; line-height: 1.5; }
@@ -380,15 +381,16 @@ function parameters() {
       }
       send();
     });
-    const badge = parameter.constant ? [T.constant, parameter.constant + (parameter.initial === undefined ? '\n' + T.constantUnknown : '')]
+    const badge = parameter.constant ? [T.constant, parameter.constant + (parameter.problem ? '\n' + T.constantUnknown : '')]
       : parameter.dollar ? [T.insertedAsIs, T.insertedAsIsTitle] : parameter.testOnly ? [T.testOnly, T.testOnlyTitle] : undefined;
     return element('tr', {}, [
       // Package names are long, so a constant shows only its class; the tooltip has the full name.
       element('td', { className: 'name', title: parameter.constant || '' }, [
-        element('span', { className: 'key', textContent: parameter.constant ? parameter.constant.replace(/^@(?:.*\.)?/, '')
+        element('span', { className: 'key', textContent: parameter.constant ? parameter.constant.replace(/^@(?:[^@]*\.)?/, '')
           : (parameter.dollar ? '$' : ':') + parameter.key }),
         badge ? element('span', { className: 'badge', textContent: badge[0], title: badge[1] }) : undefined]),
-      element('td', {}, [element('div', { className: 'value' }, [input, reset])]),
+      element('td', {}, [element('div', { className: 'value' }, [input, reset]),
+        parameter.problem ? element('div', { className: 'hint', textContent: parameter.problem }) : undefined]),
     ]);
   });
   const table = rows.length > 0 ? element('table', {}, [element('tbody', {}, rows)])

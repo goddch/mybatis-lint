@@ -1,5 +1,13 @@
 # 変更履歴
 
+## 未リリース
+
+- SQL プレビューで、`${@com.example.Const@ACTIVE.code}` のようなオブジェクトの定数を、次の場合も読み取るようにしました
+  - 親クラスを継承しているとき(親クラスにフィールドや getter があるとき、`super(...)` で値を渡すときも)
+  - コンストラクタで値を確かめたり直したりしているとき(`if` と `throw`、`Objects.requireNonNull`、`trim()` など)
+  - `Status.of("1")` のような static メソッドで作っているとき、enum の要素のとき
+- 定数の値を読み取れなかったときに、理由を入力欄の下と「MyBatis Lint」の出力に表示するようにしました
+
 ## 1.3.2
 
 - SQL プレビューで、`new` で作ったオブジェクトの定数のプロパティ(`${@com.example.Const@ACTIVE.code}`)も、Java のソースから

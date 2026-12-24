@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { constantValue, parseConstantReference } from '../src/javaConstants';
+import { JavaConstants, parseConstantReference } from '../src/javaConstants';
+import type { ConstantValue, JavaSourceLookup } from '../src/javaConstants';
 
 const FILES: Record<string, string[]> = {
   Const: [`package jp.example;
@@ -60,8 +61,9 @@ public final class Const extends Base implements Marker<String, Integer> {
   Differs: ['package a;\nclass Differs { static final int V = 1; }', 'package a;\nclass Differs { static final int V = 2; }'],
 };
 
-const lookup = (simpleName: string) => Promise.resolve(FILES[simpleName] ?? []);
-const read = (name: string, className = 'jp.example.Const') => constantValue(`@${className}@${name}`, lookup);
+const textOf = (value: ConstantValue) => ('text' in value ? value.text : undefined);
+const constants = new JavaConstants((simpleName) => Promise.resolve(FILES[simpleName] ?? []));
+const read = async (name: string, className = 'jp.example.Const') => textOf(await constants.read(`@${className}@${name}`));
 
 async function check(expected: Record<string, string | undefined>): Promise<void> {
   for (const [name, value] of Object.entries(expected)) {
@@ -79,7 +81,7 @@ test('reads literals as MyBatis writes them', async () => {
 test('follows + and other constants', async () => {
   await check({
     SECOND: 'yx', SUM: '1005', JOINED: 'n100015Y', LEFT: '3a', IMPORTED: 'ps', FULL: 'p', NESTED: 'inner',
-    INHERITED: 'base', IMPLICIT: 'marker',
+    INHERITED: 'base', IMPLICIT: 'marker', CALL: '1', CAST: 'a',
   });
 });
 
@@ -91,7 +93,7 @@ test('finds constants of nested classes and interfaces', async () => {
 
 test('gives nothing when the value is not certain', async () => {
   await check(Object.fromEntries(
-    ['CALL', 'CAST', 'ARRAY', 'ANONYMOUS', 'HIDDEN', 'LOOP', 'DECIMAL', 'OVERFLOW', 'WHOLE', 'TEXT', 'FAKE', 'changeable', 'notStatic',
+    ['ARRAY', 'ANONYMOUS', 'HIDDEN', 'LOOP', 'DECIMAL', 'OVERFLOW', 'WHOLE', 'TEXT', 'FAKE', 'changeable', 'notStatic',
       'LOCAL', 'CODE', 'MISSING'].map((name) => [name, undefined]),
   ));
   assert.equal(await read('TEISU', 'jp.other.Const'), undefined);
@@ -101,13 +103,14 @@ test('gives nothing when the value is not certain', async () => {
 test('accepts the same class in several modules only when they agree', async () => {
   assert.equal(await read('V', 'a.Same'), '1');
   assert.equal(await read('V', 'b.Same'), '2');
-  assert.equal(await read('V', 'a.Differs'), undefined);
+  assert.deepEqual(await constants.read('@a.Differs@V'), { problem: { kind: 'differs', name: 'Differs' } });
 });
 
 test('only takes a constant reference that is the whole expression', () => {
   assert.deepEqual(parseConstantReference(' @a.b.Const$Inner@NAME '), { className: 'a.b.Const$Inner', name: 'NAME', path: [] });
   assert.deepEqual(parseConstantReference('@a.B@NAME.code.value'), { className: 'a.B', name: 'NAME', path: ['code', 'value'] });
-  for (const expression of ['name', '@a.B@call()', '@a.B@X + 1', '@@abs', '@a.B@NAME.code()']) {
+  assert.deepEqual(parseConstantReference('@a.B@NAME.getCode().value'), { className: 'a.B', name: 'NAME', path: ['getCode()', 'value'] });
+  for (const expression of ['name', '@a.B@call()', '@a.B@X + 1', '@@abs', '@a.B@NAME.of(1)', '@a.B@NAME.']) {
     assert.equal(parseConstantReference(expression), undefined, expression);
   }
 });
@@ -185,13 +188,18 @@ public class Overloaded {
 }`],
 };
 
-const objectLookup = (simpleName: string) => Promise.resolve(OBJECTS[simpleName] ?? []);
-const readObject = (expression: string) => constantValue(`@jp.example.Codes@${expression}`, objectLookup);
+const objects = new JavaConstants((simpleName) => Promise.resolve(OBJECTS[simpleName] ?? []));
+const readObject = async (expression: string) => textOf(await objects.read(`@jp.example.Codes@${expression}`));
 
 test('reads properties of constants made with new, through private constants', async () => {
   assert.equal(await readObject('ACTIVE.code'), '1');
   assert.equal(await readObject('ACTIVE.label'), '有効');
+  assert.equal(await readObject('ACTIVE.getCode()'), '1');
   assert.equal(await readObject('JOINED.code'), 'S1');
+  assert.equal(await readObject('COMPUTED.code'), '2');
+  assert.equal(await readObject('TRICKY.code'), '5');
+  assert.equal(await readObject('ODD.code'), '6!');
+  assert.equal(await readObject('OVERLOADED.code'), '7');
   assert.equal(await readObject('WRAPPED.status.code'), '1');
 });
 
@@ -204,12 +212,8 @@ test('reads Lombok constructors and field initializers', async () => {
 
 test('gives nothing for objects whose properties are not certain', async () => {
   for (const expression of [
-    'ACTIVE', // the object itself: its toString() is not read
+    'ACTIVE', // the object itself, without a toString()
     'ACTIVE.missing',
-    'COMPUTED.code', // a method call as the argument
-    'TRICKY.code', // the constructor does more than assign
-    'ODD.code', // the getter changes the value
-    'OVERLOADED.code', // two constructors with one parameter
     'ANONYMOUS.code',
     'MISSING.code',
     'REQUIRED.note',
@@ -219,6 +223,67 @@ test('gives nothing for objects whose properties are not certain', async () => {
   ]) {
     assert.equal(await readObject(expression), undefined, expression);
   }
-  // The rest of the object is still read when one argument is not certain.
-  assert.equal(await readObject('COMPUTED.label'), '計算');
+});
+
+/** A lookup that remembers what it was asked for. */
+function recording(files: Record<string, string[]>): { lookup: JavaSourceLookup; asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    lookup: (simpleName, packageName) => {
+      asked.push(`${packageName}/${simpleName}`);
+      return Promise.resolve(files[simpleName] ?? []);
+    },
+  };
+}
+
+test('looks for each class once, with its package', async () => {
+  const { lookup, asked } = recording(OBJECTS);
+  const reader = new JavaConstants(lookup);
+  assert.equal(textOf(await reader.read('@jp.example.Codes@ACTIVE.code')), '1');
+  assert.deepEqual(asked, ['jp.example/Codes', 'jp.example.status/Status']);
+  await Promise.all(['ACTIVE.label', 'JOINED.code'].map((name) => reader.read(`@jp.example.Codes@${name}`)));
+  assert.equal(asked.length, 2);
+});
+
+test('does not look for classes that come with Java', async () => {
+  const { lookup, asked } = recording({
+    Const: ['package a;\nimport java.util.Objects;\nclass Const { static final String V = Objects.requireNonNull("1"); }'],
+  });
+  assert.equal(textOf(await new JavaConstants(lookup).read('@a.Const@V')), '1');
+  assert.deepEqual(asked, ['a/Const']);
+});
+
+test('ignores files of another package or without the class', async () => {
+  const reader = new JavaConstants(() => Promise.resolve([
+    'package b;\nclass Const { static final int V = 1; }', 'package a;\nclass Other { static final int V = 2; }',
+    'package a;\nclass Const { static final int V = 3; }',
+  ]));
+  assert.equal(textOf(await reader.read('@a.Const@V')), '3');
+});
+
+test('tells which class has no source', async () => {
+  const reader = new JavaConstants((simpleName) => Promise.resolve(simpleName !== 'Const' ? []
+    : ['package a;\nclass Const { static final Status ACTIVE = new Status("1"); }']));
+  assert.deepEqual(await reader.read('@a.Const@ACTIVE.code'), { problem: { kind: 'noSource', name: 'Status' } });
+  assert.deepEqual(await reader.read('@a.Other@V'), { problem: { kind: 'noSource', name: 'Other' } });
+});
+
+test('needs every copy of a class that the value depends on to agree', async () => {
+  const status = (value: string) => `package a;\nclass Status {
+    private final String code; private final String kind = "k";
+    Status(String code) { this.code = ${value}; }
+  }`;
+  const files: Record<string, string[]> = {
+    Const: ['package a;\nclass Const { static final Status ACTIVE = new Status("1"); }'],
+    Status: [status('code'), status('code + "x"')],
+  };
+  const reader = new JavaConstants((simpleName) => Promise.resolve(files[simpleName] ?? []));
+  assert.deepEqual(await reader.read('@a.Const@ACTIVE.code'), { problem: { kind: 'differs', name: 'Status' } });
+  assert.equal(textOf(await reader.read('@a.Const@ACTIVE.kind')), 'k');
+});
+
+test('passes on that a file could not be read', async () => {
+  const reader = new JavaConstants(() => Promise.reject(new Error('EACCES')));
+  await assert.rejects(reader.read('@a.Const@V'), /EACCES/);
 });
