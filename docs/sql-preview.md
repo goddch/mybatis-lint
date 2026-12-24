@@ -130,6 +130,9 @@ MyBatis と同じ規則で、次のタグも組み立てます。
 - 値を決めるところで、ループ、`switch`、`try`、配列、`Map`、ラムダ式、`String.format`、`BigDecimal`、`float`、小数の計算などを
   使っているもの。record と、Lombok の `@Builder` や `toString()` も読み取りません
 
+ひとつだけ、違う値になる書き方があります。定数のオブジェクトを `List` などに入れておき、`static` ブロックでそこから取り出して
+中身を書き換えているときは、書き換える前の値が入ります。
+
 **Copy SQL** で、表示している SQL をクリップボードにコピーします。
 
 ## Copilot Chat に渡す
